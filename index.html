@@ -2436,7 +2436,7 @@ function vHilfe() {
     hSection('✉️', 'Mail-Vorgänge',
       'Anfragen, auf die du eine Antwort erwartest (Nachfass-Liste). Der Server prüft werktags um 8:30, ob eine Antwort da ist, und entwirft nach der Frist eine Erinnerung im Brandschutz-Gmail (gesendet wird nichts). Erledigt, Jetzt nachfassen und Frist ändern gehen an den Server und sind nach ein paar Minuten übernommen. Neue Anfrage: Betreff genau wie in der Mail eintragen.') +
     hSection('🧾', 'Belege',
-      'Bon, Rechnung oder Tankbeleg fotografieren und speichern. Claude liest auf dem Server innerhalb von 10 Minuten Geschäft, Datum, Betrag, Beleg-Nr. und Grund aus (bei Tankbelegen Liter, Km-Stand und Lieferschein-Nr., Betrag kommt über DKV) und schickt eine Push. Danach steht der Beleg auf „bitte prüfen“: antippen, prüfen, speichern. Selbst Eingetragenes bleibt. Die App warnt bei zu allgemeinem Grund und bei Hagebau ohne Ninox-Eintrag. Der Server legt die Fotos innerhalb von 10 Minuten in die iCloud unter 01_Zentral/Rechnungen/<Monat> und entfernt sie danach aus der App. Zur Abrechnung tippst du im Monat auf „Abrechnung erstellen“: der Server baut Deckblatt (Begleitliste, Checkliste, Tankbeleg-Kopien) und die Ninox-Liste zum Eintragen und legt sie in die iCloud. Beträge brutto.') +
+      'Bon, Rechnung oder Tankbeleg fotografieren und speichern. Claude liest auf dem Server innerhalb von 10 Minuten Geschäft, Datum, Betrag, Beleg-Nr. und Grund aus (bei Tankbelegen Liter, Km-Stand und Lieferschein-Nr., Betrag kommt über DKV) und schickt eine Push. Danach steht der Beleg auf „bitte prüfen“: antippen, prüfen, speichern. Selbst Eingetragenes bleibt. Die App warnt bei zu allgemeinem Grund und bei Hagebau ohne Ninox-Eintrag. Der Server legt die Fotos innerhalb von 10 Minuten in die iCloud unter 01_Zentral/Rechnungen/<Monat> und entfernt sie danach aus der App. Zur Abrechnung tippst du im Monat auf „Abrechnung erstellen“: der Server baut Deckblatt (Begleitliste, Checkliste, Tankbeleg-Kopien) und die Ninox-Liste zum Eintragen und legt sie in die iCloud. Beträge brutto. „Mail an Basti vorbereiten“ legt einen Gmail-Entwurf an technik@ mit der Begleitliste an (nur wenn alle Belege in Ninox stehen und nichts zu prüfen ist). Gesendet wird nichts, das machst du selbst.') +
     hSection('?', 'Hilfe',
       'Diese Seite.') +
     hSection('🔧', 'Technik',
@@ -3347,15 +3347,16 @@ function tagZettelAnforderung() {
 
 /* Knopf „Abrechnung erstellen“ in Belege (seit 26.11.2026): legt eine Anforderung (ziel abrechnung) an, der Server baut
    innerhalb von 5 Minuten Deckblatt/Druck-PDF und Ninox-Eintragsliste neu und legt sie in die iCloud (abrechnung-bauen.py). */
-function abrechnungLaeuft(monat) {
+function abrechnungLaeuft(monat, ziel) {
   var grenze = Date.now() - 30 * 60000;
-  return (S.tagespunkte || []).filter(function(p) { return p && p.art === 'anforderung' && p.ziel === 'abrechnung' && p.monat === monat && (Date.parse(p.erstellt || '') || 0) > grenze; })[0];
+  return (S.tagespunkte || []).filter(function(p) { return p && p.art === 'anforderung' && p.ziel === (ziel || 'abrechnung') && p.monat === monat && (Date.parse(p.erstellt || '') || 0) > grenze; })[0];
 }
 
-function abrechnungAnfordern(monat) {
-  if (!/^\d{4}-\d{2}$/.test(monat || '') || abrechnungLaeuft(monat)) return;
+function abrechnungAnfordern(monat, ziel) {
+  ziel = ziel === 'abrechnung-mail' ? ziel : 'abrechnung';
+  if (!/^\d{4}-\d{2}$/.test(monat || '') || abrechnungLaeuft(monat, ziel)) return;
   var jetzt = new Date();
-  (S.tagespunkte = S.tagespunkte || []).push({ id: 'anf-abr-' + jetzt.getTime(), art: 'anforderung', ziel: 'abrechnung', monat: monat, titel: 'Abrechnung erstellen', text: '', info: '', teile: [],
+  (S.tagespunkte = S.tagespunkte || []).push({ id: 'anf-abr-' + jetzt.getTime(), art: 'anforderung', ziel: ziel, monat: monat, titel: ziel === 'abrechnung' ? 'Abrechnung erstellen' : 'Mail an Basti', text: '', info: '', teile: [],
     datum: today(), erstellt: jetzt.toISOString(), erledigt: false, erledigtAm: '' });
   save();
   render();
@@ -3683,7 +3684,8 @@ function vBelege() {
         return '<li data-action="beleg-bearbeiten" data-bid="' + escH(b.id) + '"><span class="lb-icon">' + LB_ICON.aufgabe + '</span>' +
           '<span class="t"><b>' + (b.datum ? fmtDate(b.datum) : 'neu') + ' ' + escH(b.art || 'Beleg') + (b.haendler ? ' ' + escH(b.haendler) : '') + '</b><span>' + escH(sub) + '</span></span>' + rechts + '</li>';
       }).join('') + '</ul>' +
-      (/^\d{4}-\d{2}$/.test(m) ? '<button class="btn-outline" style="width:100%;margin-top:10px"' + (abrechnungLaeuft(m) ? ' disabled>Abrechnung wird erstellt, Push kommt in ein paar Minuten' : ' data-action="abrechnung-erstellen" data-monat="' + m + '">Abrechnung erstellen (Deckblatt + Ninox-Liste)') + '</button>' : '') + '</div>';
+      (/^\d{4}-\d{2}$/.test(m) ? '<button class="btn-outline" style="width:100%;margin-top:10px"' + (abrechnungLaeuft(m) ? ' disabled>Abrechnung wird erstellt, Push kommt in ein paar Minuten' : ' data-action="abrechnung-erstellen" data-monat="' + m + '">Abrechnung erstellen (Deckblatt + Ninox-Liste)') + '</button>' +
+        '<button class="btn-outline" style="width:100%;margin-top:8px"' + (abrechnungLaeuft(m, 'abrechnung-mail') ? ' disabled>Mail-Entwurf wird angelegt, Push kommt in ein paar Minuten' : ' data-action="abrechnung-mail" data-monat="' + m + '">Mail an Basti vorbereiten (Entwurf)') + '</button>' : '') + '</div>';
   }).join('');
   if (!html) html = '<div class="lb-panel"><div class="lb-leer">Noch keine Belege. Bon oder Tankbeleg fotografieren, Angaben eintragen, fertig. Am Monatsende baut Claude daraus die Abrechnung.</div></div>';
   return '<div class="header header-dark">' +
@@ -5364,6 +5366,7 @@ document.addEventListener('click', function(e) {
   if (a.action === 'go-belege') { nav('belege'); return; }
   if (a.action === 'beleg-neu') { belegNeu(); return; }
   if (a.action === 'abrechnung-erstellen') { abrechnungAnfordern(a.monat); return; }
+  if (a.action === 'abrechnung-mail') { abrechnungAnfordern(a.monat, 'abrechnung-mail'); return; }
   if (a.action === 'beleg-bearbeiten') { belegBearbeiten(a.bid); return; }
   if (a.action === 'beleg-speichern') { belegSpeichern(); return; }
   if (a.action === 'beleg-foto') { belegEntwurfMerken(); document.getElementById('beleg-input').click(); return; }
@@ -6546,7 +6549,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-11-26a';
+var APP_STAND = '2026-11-26b';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
