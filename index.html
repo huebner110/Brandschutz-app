@@ -445,6 +445,8 @@ var S = {
   gfName: '',
   grussName: '',
   signatur: '',
+  abrUnterschrift: '',
+  unterschriftZiel: '',
   gfEmail: '',
   gfCc: '',
   lastStandort: 'Sendling',
@@ -642,6 +644,7 @@ function save() {
     localStorage.setItem('bs2_gf_name', S.gfName);
     localStorage.setItem('bs2_gruss_name', S.grussName);
     localStorage.setItem('bs2_signatur', S.signatur);
+    localStorage.setItem('bs2_abr_unterschrift', S.abrUnterschrift || '');
     localStorage.setItem('bs2_gf_email', S.gfEmail);
     localStorage.setItem('bs2_gf_cc', S.gfCc);
     localStorage.setItem('bs2_intervalle', JSON.stringify(S.intervalle));
@@ -686,6 +689,7 @@ function load() {
     S.gfName = localStorage.getItem('bs2_gf_name') || '';
     S.grussName = localStorage.getItem('bs2_gruss_name') || '';
     S.signatur = localStorage.getItem('bs2_signatur') || '';
+    S.abrUnterschrift = localStorage.getItem('bs2_abr_unterschrift') || '';
     S.gfEmail = localStorage.getItem('bs2_gf_email') || '';
     S.gfCc = localStorage.getItem('bs2_gf_cc') || '';
     var iv = localStorage.getItem('bs2_intervalle');
@@ -2277,6 +2281,9 @@ function vSettings() {
     '<input type="text" class="form-input" id="s-gruss-name" value="' + escH(S.grussName) + '" placeholder="z. B. Spitzname"></div>' +
     '<div class="form-group"><label class="form-label">Signatur (unter dem Gruß in Mails)</label>' +
     '<textarea class="form-textarea" id="s-signatur" rows="6" placeholder="Name, Funktion, Telefon …">' + escH(S.signatur) + '</textarea></div>' +
+    '<div class="form-group"><label class="form-label">Unterschrift für die Techniker-Abrechnung (kommt auf die Begleitliste)</label>' +
+    (S.abrUnterschrift ? '<img src="' + S.abrUnterschrift + '" style="max-width:100%;border-radius:8px;border:0.5px solid var(--border);margin-bottom:8px">' : '') +
+    '<button type="button" class="btn-sm-outline" data-action="go-unterschrift-abr">' + (S.abrUnterschrift ? 'Neu unterschreiben' : 'Unterschrift hinzufügen') + '</button></div>' +
     '<div class="form-group"><label class="form-label">Geschäftsleitung: Name (für die Anrede)</label>' +
     '<input type="text" class="form-input" id="s-gf-name" value="' + S.gfName + '" placeholder="Vorname Nachname"></div>' +
     '<div class="form-group"><label class="form-label">Geschäftsleitung: E-Mail</label>' +
@@ -4149,6 +4156,7 @@ function buildBackupData() {
     gfName: S.gfName,
     grussName: S.grussName,
     signatur: S.signatur,
+    abrUnterschrift: S.abrUnterschrift,
     gfEmail: S.gfEmail,
     gfCc: S.gfCc
   };
@@ -4212,6 +4220,7 @@ function importBackup(text) {
     if (data.gfName)        S.gfName        = data.gfName;
     if (data.grussName)     S.grussName     = data.grussName;
     if (data.signatur)      S.signatur      = data.signatur;
+    if (data.abrUnterschrift) S.abrUnterschrift = data.abrUnterschrift;
     if (data.gfEmail)       S.gfEmail       = data.gfEmail;
     if (data.gfCc)          S.gfCc          = data.gfCc;
     save();
@@ -4338,7 +4347,7 @@ function srvStatusHtml() {
    Bei Konflikten gewinnt die spätere Änderung. Vor dem ersten Abgleich vorhandene Einträge
    haben die Zeit 0, dann bleibt der Stand, der zuerst auf dem Server war. */
 var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege'];
-var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur'];
+var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift'];
 var syncTimer = null, syncBusy = false, syncAgain = false, syncMeta = null;
 
 function syncEintraege() {
@@ -6118,10 +6127,14 @@ document.addEventListener('click', function(e) {
     return;
   }
 
-  if (a.action === 'go-unterschrift') { nav('unterschrift'); return; }
-  if (a.action === 'cancel-unterschrift') { nav('summary'); return; }
+  if (a.action === 'go-unterschrift') { S.unterschriftZiel = ''; nav('unterschrift'); return; }
+  if (a.action === 'go-unterschrift-abr') { S.unterschriftZiel = 'abrechnung'; nav('unterschrift'); return; }
+  if (a.action === 'cancel-unterschrift') { var zAbr = S.unterschriftZiel === 'abrechnung'; S.unterschriftZiel = ''; nav(zAbr ? 'settings' : 'summary'); return; }
   if (a.action === 'save-unterschrift') {
     var canvas = document.getElementById('sig-canvas');
+    if (canvas && S.unterschriftZiel === 'abrechnung') {
+      S.abrUnterschrift = canvas.toDataURL('image/png'); S.unterschriftZiel = ''; save(); nav('settings'); return;
+    }
     if (canvas) { S.currentInspection.unterschrift = canvas.toDataURL('image/png'); saveInsp(); backupBegehungen(); }
     nav('summary'); return;
   }
@@ -6549,7 +6562,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-11-26b';
+var APP_STAND = '2026-11-26c';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
