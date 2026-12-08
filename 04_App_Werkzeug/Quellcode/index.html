@@ -315,6 +315,10 @@
     .tag-liste .t .auftrag { display: block; margin-top: 4px; font-size: 12.5px; color: var(--primary); white-space: normal; }
     .tag-anruf { border: 0; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 700; color: #fff; background: var(--ok); border-radius: 999px; padding: 6px 12px; text-decoration: none; white-space: nowrap; }
     .lb-pill { font-family: var(--zahl); font-weight: 600; font-size: 12.5px; border-radius: 999px; padding: 2px 9px; white-space: nowrap; background: var(--band); color: var(--text); font-variant-numeric: tabular-nums; }
+    .nx-rechts { display: flex; gap: 6px; align-items: center; }
+    .nx-ruhe { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+    .nx-leiste { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 4px 12px 8px; }
+    .nx-titel { font-size: 12.5px; color: var(--text-light); min-width: 70px; }
     .lb-pill.crit { background: var(--crit-bg); color: var(--crit); } .lb-pill.warn { background: var(--warn-bg); color: var(--warn); } .lb-pill.ok { background: var(--ok-bg); color: var(--ok); }
     .lb-icon { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--band); color: var(--text-light); }
     .lb-icon.crit { background: var(--crit-bg); color: var(--crit); } .lb-icon.warn { background: var(--warn-bg); color: var(--warn); }
@@ -646,6 +650,7 @@ function save() {
     localStorage.setItem('bs2_signatur', S.signatur);
     localStorage.setItem('bs2_abr_unterschrift', S.abrUnterschrift || '');
     if (S.ninoxStand) localStorage.setItem('bs2_ninox', JSON.stringify(S.ninoxStand));
+    if (S.ninoxRuhe) localStorage.setItem('bs2_ninox_ruhe', JSON.stringify(S.ninoxRuhe));
     localStorage.setItem('bs2_gf_email', S.gfEmail);
     localStorage.setItem('bs2_gf_cc', S.gfCc);
     localStorage.setItem('bs2_intervalle', JSON.stringify(S.intervalle));
@@ -692,6 +697,7 @@ function load() {
     S.signatur = localStorage.getItem('bs2_signatur') || '';
     S.abrUnterschrift = localStorage.getItem('bs2_abr_unterschrift') || '';
     try { var nx = localStorage.getItem('bs2_ninox'); if (nx) S.ninoxStand = JSON.parse(nx); } catch(e) {}
+    try { var nxr = localStorage.getItem('bs2_ninox_ruhe'); if (nxr) S.ninoxRuhe = JSON.parse(nxr); } catch(e) {}
     S.gfEmail = localStorage.getItem('bs2_gf_email') || '';
     S.gfCc = localStorage.getItem('bs2_gf_cc') || '';
     var iv = localStorage.getItem('bs2_intervalle');
@@ -3010,14 +3016,52 @@ function ninoxListe(loc) {
   var s = S.ninoxStand;
   return NINOX_AN && s && s.standorte && Array.isArray(s.standorte[loc]) ? s.standorte[loc].filter(function(e) { return e && e.nr; }) : [];
 }
+var NINOX_LANGE_TAGE = 60;    // länger ohne Bewegung: „liegt lange“, nicht unter „Heute machbar“ (Thomas 08.12.2026)
+var NINOX_TAG_MAX = 5;        // Mein Tag: höchstens so viele Zeilen
 function ninoxTage(e) { var d = e.pruefung || e.erfasst; return d ? Math.max(0, daysBetween(d, today())) : 0; }
 function ninoxVermieter(e) { return /m(ä|ae)ngelanzeige/i.test((e.pflicht || '') + ' ' + (e.status || '')); }
 function ninoxWartet(e) { return /anfrage|on hold/i.test(e.status || ''); }
-function ninoxDran(e) {
-  if (ninoxVermieter(e)) return null;
-  if (ninoxWartet(e) && ninoxTage(e) >= NINOX_WARTEN_TAGE) return { text: 'wartet ' + ninoxTage(e) + ' T', ton: e.prio === 1 ? 'crit' : 'warn', rang: e.prio === 1 ? 0 : 2 };
-  if (e.prio === 1 && !/on hold/i.test(e.status || '')) return { text: 'Prio 1', ton: 'crit', rang: 1 };
+function ninoxDienstleister(e) { return /dienstleister/i.test(e.pflicht || ''); }
+// Ruhe (zurückgestellt) gilt auf allen Geräten: S.ninoxRuhe = { nr: { bis: 'JJJJ-MM-TT' | 'dauerhaft', am } }. Ninox bleibt unverändert.
+function ninoxRuheBis(e) {
+  var r = (S.ninoxRuhe || {})[e.nr];
+  if (!r || !r.bis) return '';
+  return r.bis === 'dauerhaft' || r.bis >= today() ? r.bis : '';
+}
+function ninoxPlusTage(n) { var d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().split('T')[0]; }
+// Heute machbar: selbst zu erledigen, nicht wartend, nicht beim Vermieter oder Dienstleister, nicht zurückgestellt, nicht lange liegend
+function ninoxMachbar(e) {
+  return !ninoxRuheBis(e) && !ninoxVermieter(e) && !ninoxWartet(e) && !ninoxDienstleister(e) && ninoxTage(e) <= NINOX_LANGE_TAGE;
+}
+function ninoxPill(e) {
+  var r = ninoxRuheBis(e);
+  if (r) return { text: r === 'dauerhaft' ? 'ausgeblendet' : 'Ruhe bis ' + fmtDate(r), ton: '' };
+  if (ninoxWartet(e) && ninoxTage(e) >= NINOX_WARTEN_TAGE) return { text: 'wartet ' + ninoxTage(e) + ' T', ton: 'warn' };
+  if (e.prio === 1 && !ninoxVermieter(e)) return { text: 'Prio 1', ton: 'crit' };
+  if (!ninoxVermieter(e) && ninoxTage(e) > NINOX_LANGE_TAGE) return { text: ninoxTage(e) + ' T', ton: '' };
   return null;
+}
+var NINOX_SORT = {
+  prio: function(a, b) { return (a.prio || 9) - (b.prio || 9) || ninoxTage(a) - ninoxTage(b); },
+  neu: function(a, b) { return String(b.erfasst || '').localeCompare(String(a.erfasst || '')); },
+  alt: function(a, b) { return String(a.erfasst || '').localeCompare(String(b.erfasst || '')); },
+  bereich: function(a, b) { return String(a.bereich || '').localeCompare(String(b.bereich || ''), 'de') || (a.prio || 9) - (b.prio || 9); }
+};
+function ninoxZeile(e) {
+  var pill = ninoxPill(e), r = ninoxRuheBis(e), nr = escH(e.nr);
+  var sub = [e.bereich, e.status, e.erfasst ? 'seit ' + fmtDate(e.erfasst) : ''].filter(Boolean).map(escH).join(' · ');
+  var wahl = '';
+  if (S.nxAuf === e.nr) {
+    wahl = '<span class="nx-ruhe">' + (r
+      ? '<button class="tag-auftrag-knopf an" data-action="nx-ruhe" data-nr="' + nr + '" data-bis="">Wieder zeigen</button>'
+      : [['28', '4 Wochen Ruhe'], ['91', '3 Monate Ruhe'], ['dauerhaft', 'Dauerhaft ausblenden']].map(function(w) {
+          return '<button class="tag-auftrag-knopf" data-action="nx-ruhe" data-nr="' + nr + '" data-bis="' + w[0] + '">' + w[1] + '</button>';
+        }).join('')) +
+      '<button class="tag-auftrag-knopf" data-action="nx-ruhe-auf" data-nr="">Abbrechen</button></span>';
+  }
+  return '<li style="cursor:default"><span class="lb-icon">' + LB_ICON.technik + '</span><span class="t"><b>' + nr + ' · ' + escH(e.text) + '</b><span>' + sub + '</span></span>' +
+    '<span class="nx-rechts">' + (pill ? '<span class="lb-pill ' + pill.ton + '">' + escH(pill.text) + '</span>' : '') +
+    '<button class="tag-auftrag-knopf" data-action="nx-ruhe-auf" data-nr="' + nr + '">' + (r ? 'Zeigen' : 'Ruhe') + '</button></span>' + wahl + '</li>';
 }
 function ninoxStandText() {
   var s = S.ninoxStand, ms = s && Date.parse(s.stand || '');
@@ -3026,53 +3070,65 @@ function ninoxStandText() {
   return 'Stand ' + fmtDate(s.stand.slice(0, 10)) + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) +
     (alt >= NINOX_ALT_TAGE ? ' · <b style="color:var(--crit)">' + alt + ' Tage alt, Claude bitten: „Ninox neu holen“</b>' : '');
 }
-function ninoxZeile(e, pill) {
-  var sub = [e.bereich, e.status, e.erfasst ? 'seit ' + fmtDate(e.erfasst) : ''].filter(Boolean).map(escH).join(' · ');
-  return '<li style="cursor:default"><span class="lb-icon">' + LB_ICON.technik + '</span><span class="t"><b>' + escH(e.nr) + ' · ' + escH(e.text) + '</b><span>' + sub + '</span></span>' +
-    (pill ? '<span class="lb-pill ' + pill.ton + '">' + escH(pill.text) + '</span>' : '<span></span>') + '</li>';
-}
 function ninoxFussHtml(loc, mitStandort) {
   var s = S.ninoxStand || {};
   return '<div style="padding:8px 12px 12px;font-size:12.5px;color:var(--text-light);line-height:1.5">' + ninoxStandText() + ' · nur lesen, Status in Ninox ändern<br>' +
     (s.link ? '<a href="' + escH(s.link) + '" target="_blank" rel="noopener">In Ninox öffnen</a>' + (s.weg ? ' (' + escH(s.weg) + ')' : '') : '') +
     (mitStandort ? ' · <span style="text-decoration:underline;cursor:pointer" data-action="go-standort" data-loc="' + escH(loc) + '">Alle ansehen</span>' : '') + '</div>';
 }
-// Mein Tag: nur was dran ist (Prio 1 bei uns, Anfragen ohne Antwort), höchstens 8 Zeilen
+// Mein Tag: nur was heute machbar ist (höchstens 5), der Rest als eine Zeile
 function ninoxTagHtml() {
   var loc = NINOX_TAG_STANDORT, liste = ninoxListe(loc);
   if (!liste.length) return '';
-  var dran = liste.map(function(e) { return { e: e, p: ninoxDran(e) }; }).filter(function(x) { return x.p; })
-    .sort(function(a, b) { return a.p.rang - b.p.rang || ninoxTage(b.e) - ninoxTage(a.e); });
-  var ohnePruefung = liste.filter(function(e) { return !ninoxVermieter(e) && !ninoxDran(e) && ninoxTage(e) > NINOX_PRUEF_TAGE; }).length;
-  var zeigen = dran.slice(0, 8);
-  return '<div class="lb-panel"><h2>Ninox ' + escH(loc) + ' <small>' + (dran.length ? dran.length + ' dran' : 'nichts dran') + ' · ' + liste.length + ' offen</small></h2>' +
-    (zeigen.length ? '<ul class="lb-todo">' + zeigen.map(function(x) { return ninoxZeile(x.e, x.p); }).join('') + '</ul>' : '') +
-    (dran.length > zeigen.length || ohnePruefung ? '<div style="padding:6px 12px 0;font-size:13px">' +
-      (dran.length > zeigen.length ? (dran.length - zeigen.length) + ' weitere dran. ' : '') +
-      (ohnePruefung ? ohnePruefung + ' Einträge ohne Statusprüfung seit über ' + NINOX_PRUEF_TAGE + ' Tagen.' : '') + '</div>' : '') +
+  var heute = liste.filter(ninoxMachbar).sort(NINOX_SORT.prio), zeigen = heute.slice(0, NINOX_TAG_MAX);
+  var wartet = liste.filter(function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && ninoxWartet(e); });
+  var wartetLange = wartet.filter(function(e) { return ninoxTage(e) >= NINOX_WARTEN_TAGE; }).length;
+  var lange = liste.filter(function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && !ninoxWartet(e) && !ninoxDienstleister(e) && ninoxTage(e) > NINOX_LANGE_TAGE; }).length;
+  var ruhen = liste.filter(function(e) { return ninoxRuheBis(e); }).length;
+  var rest = [heute.length > zeigen.length ? (heute.length - zeigen.length) + ' weitere machbar' : '',
+    wartet.length ? wartet.length + ' warten auf Antwort' + (wartetLange ? ' (' + wartetLange + ' seit über ' + NINOX_WARTEN_TAGE + ' T)' : '') : '',
+    lange ? lange + ' liegen über ' + NINOX_LANGE_TAGE + ' T' : '', ruhen ? ruhen + ' zurückgestellt' : ''].filter(Boolean).join(' · ');
+  return '<div class="lb-panel"><h2>Ninox ' + escH(loc) + ' <small>' + (heute.length ? heute.length + ' heute machbar' : 'heute nichts machbar') + ' · ' + liste.length + ' offen</small></h2>' +
+    (zeigen.length ? '<ul class="lb-todo">' + zeigen.map(ninoxZeile).join('') + '</ul>' : '') +
+    (rest ? '<div style="padding:6px 12px 0;font-size:13px">' + escH(rest) + '</div>' : '') +
     ninoxFussHtml(loc, true) + '</div>';
 }
-// Standortseite: alle offenen Ninox-Einträge, gruppiert
+// Standortseite: Umschalter „Heute machbar“ (Standard) und „Alle“ mit Sortieren, Zeitraum und Zurückgestellten
 function ninoxStandortHtml(loc) {
   var liste = ninoxListe(loc);
   if (!liste.length) return '';
+  var knopf = function(action, wert, text, an) {
+    return '<button class="tag-auftrag-knopf' + (an ? ' an' : '') + '" data-action="' + action + '" data-wert="' + wert + '">' + text + '</button>';
+  };
+  var alle = S.nxAnsicht === 'alle', heute = liste.filter(ninoxMachbar).sort(NINOX_SORT.prio);
+  var html = '<div class="lb-panel"><h2>Technik aus Ninox <small>' + liste.length + ' offen</small></h2>' +
+    '<div class="nx-leiste">' + knopf('nx-ansicht', 'heute', 'Heute machbar (' + heute.length + ')', !alle) + knopf('nx-ansicht', 'alle', 'Alle (' + liste.length + ')', alle) + '</div>';
+  if (!alle) {
+    html += heute.length ? '<ul class="lb-todo">' + heute.map(ninoxZeile).join('') + '</ul>'
+      : '<div style="padding:4px 12px 8px;font-size:13px;color:var(--text-light)">Heute nichts, was du selbst erledigen kannst. Alles andere unter „Alle“.</div>';
+    return html + ninoxFussHtml(loc, false) + '</div>';
+  }
+  var sort = NINOX_SORT[S.nxSort] ? S.nxSort : 'prio', zeit = S.nxZeit || 0;
+  html += '<div class="nx-leiste"><span class="nx-titel">Sortieren</span>' +
+      [['prio', 'Priorität'], ['neu', 'Neueste'], ['alt', 'Älteste'], ['bereich', 'Bereich']].map(function(s) { return knopf('nx-sort', s[0], s[1], sort === s[0]); }).join('') + '</div>' +
+    '<div class="nx-leiste"><span class="nx-titel">Zeigen</span>' +
+      [[0, 'Alle'], [30, 'bis 30 T'], [90, 'bis 90 T']].map(function(w) { return knopf('nx-zeit', w[0], w[1], zeit === w[0]); }).join('') +
+      knopf('nx-ruhende', '1', 'Zurückgestellte', !!S.nxRuhende) + '</div>';
+  var sicht = liste.filter(function(e) { return (!zeit || ninoxTage(e) <= zeit) && (S.nxRuhende || !ninoxRuheBis(e)); }).sort(NINOX_SORT[sort]);
   var gruppen = [
-    { titel: 'Dran', auf: true, f: function(e) { return ninoxDran(e); } },
-    { titel: 'Selbst erledigen', auf: true, f: function(e) { return !ninoxDran(e) && !ninoxVermieter(e) && !ninoxWartet(e) && !/dienstleister/i.test(e.pflicht || ''); } },
-    { titel: 'Wartet oder Dienstleister', auf: false, f: function(e) { return !ninoxDran(e) && !ninoxVermieter(e) && (ninoxWartet(e) || /dienstleister/i.test(e.pflicht || '')); } },
-    { titel: 'Vermieter, Mängelanzeige', auf: false, f: function(e) { return ninoxVermieter(e); } }
+    { titel: 'Selbst erledigen', auf: true, f: function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && !ninoxWartet(e) && !ninoxDienstleister(e); } },
+    { titel: 'Wartet oder Dienstleister', auf: false, f: function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && (ninoxWartet(e) || ninoxDienstleister(e)); } },
+    { titel: 'Vermieter, Mängelanzeige', auf: false, f: function(e) { return !ninoxRuheBis(e) && ninoxVermieter(e); } },
+    { titel: 'Zurückgestellt', auf: true, f: function(e) { return !!ninoxRuheBis(e); } }
   ];
-  var nachPrio = function(a, b) { return (a.prio || 9) - (b.prio || 9) || String(b.erfasst).localeCompare(String(a.erfasst)); };
-  return '<div class="lb-panel"><h2>Technik aus Ninox <small>' + liste.length + ' offen</small></h2>' +
-    gruppen.map(function(g) {
-      var teil = liste.filter(g.f).sort(nachPrio);
-      if (!teil.length) return '';
-      return '<details' + (g.auf ? ' open' : '') + ' style="border-top:1px solid var(--border)"><summary style="padding:10px 12px;font-weight:700;cursor:pointer">' + g.titel + ' (' + teil.length + ')</summary>' +
-        '<ul class="lb-todo">' + teil.map(function(e) {
-          var p = ninoxDran(e) || (e.prio === 1 ? { text: 'Prio 1', ton: 'crit' } : ninoxTage(e) > NINOX_PRUEF_TAGE && !ninoxVermieter(e) ? { text: ninoxTage(e) + ' T ohne Prüfung', ton: '' } : null);
-          return ninoxZeile(e, p);
-        }).join('') + '</ul></details>';
-    }).join('') + ninoxFussHtml(loc, false) + '</div>';
+  var teile = gruppen.map(function(g) {
+    var teil = sicht.filter(g.f);
+    if (!teil.length) return '';
+    var offen = (S.nxGrp || {})[g.titel] !== undefined ? S.nxGrp[g.titel] : g.auf;
+    return '<details' + (offen ? ' open' : '') + ' style="border-top:1px solid var(--border)"><summary data-action="nx-gruppe" data-wert="' + escH(g.titel) + '" data-offen="' + (offen ? 1 : 0) + '" style="padding:10px 12px;font-weight:700;cursor:pointer">' +
+      g.titel + ' (' + teil.length + ')</summary><ul class="lb-todo">' + teil.map(ninoxZeile).join('') + '</ul></details>';
+  }).join('');
+  return html + (teile || '<div style="padding:4px 12px 8px;font-size:13px;color:var(--text-light)">Nichts für diese Auswahl.</div>') + ninoxFussHtml(loc, false) + '</div>';
 }
 
 function vMeinTag() {
@@ -4504,7 +4560,7 @@ function srvStatusHtml() {
    Bei Konflikten gewinnt die spätere Änderung. Vor dem ersten Abgleich vorhandene Einträge
    haben die Zeit 0, dann bleibt der Stand, der zuerst auf dem Server war. */
 var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege'];
-var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand'];
+var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand', 'ninoxRuhe'];
 var syncTimer = null, syncBusy = false, syncAgain = false, syncMeta = null;
 
 function syncEintraege() {
@@ -5509,6 +5565,18 @@ document.addEventListener('click', function(e) {
     return;
   }
   if (a.action === 'tag-sek') { S.tagSek = S.tagSek || {}; S.tagSek[a.sek] = !S.tagSek[a.sek]; render(); return; }
+  if (a.action === 'nx-ruhe-auf') { S.nxAuf = S.nxAuf === a.nr ? '' : a.nr; render(); return; }
+  if (a.action === 'nx-ruhe') {
+    S.ninoxRuhe = Object.assign({}, S.ninoxRuhe || {});
+    if (!a.bis) delete S.ninoxRuhe[a.nr];
+    else S.ninoxRuhe[a.nr] = { bis: a.bis === 'dauerhaft' ? 'dauerhaft' : ninoxPlusTage(+a.bis), am: today() };
+    S.nxAuf = ''; save(); render(); return;
+  }
+  if (a.action === 'nx-ansicht') { S.nxAnsicht = a.wert; S.nxAuf = ''; render(); return; }
+  if (a.action === 'nx-sort') { S.nxSort = a.wert; render(); return; }
+  if (a.action === 'nx-zeit') { S.nxZeit = +a.wert; render(); return; }
+  if (a.action === 'nx-ruhende') { S.nxRuhende = !S.nxRuhende; render(); return; }
+  if (a.action === 'nx-gruppe') { e.preventDefault(); S.nxGrp = S.nxGrp || {}; S.nxGrp[a.wert] = a.offen !== '1'; render(); return; }
   if (a.action === 'mg-auf') { S.mgOffen = S.mgOffen || {}; S.mgOffen[a.mid] = !S.mgOffen[a.mid]; render(); return; }
   if (a.action === 'go-hilfe') { nav('hilfe'); return; }
   if (a.action === 'go-dashboard') { nav('home'); return; }
@@ -6725,7 +6793,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-08b';
+var APP_STAND = '2026-12-08c';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
