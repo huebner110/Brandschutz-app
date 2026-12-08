@@ -316,6 +316,9 @@
     .tag-anruf { border: 0; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 700; color: #fff; background: var(--ok); border-radius: 999px; padding: 6px 12px; text-decoration: none; white-space: nowrap; }
     .lb-pill { font-family: var(--zahl); font-weight: 600; font-size: 12.5px; border-radius: 999px; padding: 2px 9px; white-space: nowrap; background: var(--band); color: var(--text); font-variant-numeric: tabular-nums; }
     .nx-rechts { display: flex; gap: 6px; align-items: center; }
+    .nx-info { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; font-size: 13px; padding: 2px 0 4px 34px; }
+    .nx-info dt { color: var(--text-light); } .nx-info dd { margin: 0; overflow-wrap: anywhere; }
+    .nx-t { cursor: pointer; } .nx-t b::after { content: ' ▾'; font-weight: 400; color: var(--text-light); } .nx-t.auf b::after { content: ' ▴'; }
     .nx-ruhe { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
     .nx-leiste { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 4px 12px 8px; }
     .nx-titel { font-size: 12.5px; color: var(--text-light); min-width: 70px; }
@@ -3059,9 +3062,22 @@ function ninoxZeile(e) {
         }).join('')) +
       '<button class="tag-auftrag-knopf" data-action="nx-ruhe-auf" data-nr="">Abbrechen</button></span>';
   }
-  return '<li style="cursor:default"><span class="lb-icon">' + LB_ICON.technik + '</span><span class="t"><b>' + nr + ' · ' + escH(e.text) + '</b><span>' + sub + '</span></span>' +
+  var info = '';
+  if ((S.nxInfo || {})[e.nr]) {
+    var zeilen = [['Text', e.text], ['Art', e.art], ['Kategorie', e.kategorie], ['Bereich', e.bereich], ['Status', e.status],
+      ['Zuständig', e.pflicht], ['Priorität', e.prio ? String(e.prio) : ''], ['Erfasst', e.erfasst ? fmtDate(e.erfasst) + (e.von ? ' von ' + e.von : '') : (e.von || '')],
+      ['Letzte Prüfung', e.pruefung ? fmtDate(e.pruefung) : ''], ['Ohne Bewegung', ninoxTage(e) ? ninoxTage(e) + ' Tage' : ''],
+      ['Ruhe', r ? (r === 'dauerhaft' ? 'dauerhaft ausgeblendet' : 'bis ' + fmtDate(r)) : '']];
+    // weitere Felder, falls der Abruf später mehr aus Ninox mitbringt (z. B. Bemerkung)
+    Object.keys(e).forEach(function(k) {
+      if (['nr', 'text', 'art', 'kategorie', 'bereich', 'status', 'pflicht', 'prio', 'erfasst', 'von', 'pruefung'].indexOf(k) === -1 && e[k] && typeof e[k] !== 'object')
+        zeilen.push([k.charAt(0).toUpperCase() + k.slice(1), String(e[k])]);
+    });
+    info = '<dl class="nx-info">' + zeilen.filter(function(x) { return x[1]; }).map(function(x) { return '<dt>' + escH(x[0]) + '</dt><dd>' + escH(x[1]) + '</dd>'; }).join('') + '</dl>';
+  }
+  return '<li style="cursor:default"><span class="lb-icon">' + LB_ICON.technik + '</span><span class="t nx-t' + (info ? ' auf' : '') + '" data-action="nx-info" data-nr="' + nr + '"><b>' + nr + ' · ' + escH(e.text) + '</b><span>' + sub + '</span></span>' +
     '<span class="nx-rechts">' + (pill ? '<span class="lb-pill ' + pill.ton + '">' + escH(pill.text) + '</span>' : '') +
-    '<button class="tag-auftrag-knopf" data-action="nx-ruhe-auf" data-nr="' + nr + '">' + (r ? 'Zeigen' : 'Ruhe') + '</button></span>' + wahl + '</li>';
+    '<button class="tag-auftrag-knopf" data-action="nx-ruhe-auf" data-nr="' + nr + '">' + (r ? 'Zeigen' : 'Ruhe') + '</button></span>' + info + wahl + '</li>';
 }
 function ninoxStandText() {
   var s = S.ninoxStand, ms = s && Date.parse(s.stand || '');
@@ -5565,6 +5581,7 @@ document.addEventListener('click', function(e) {
     return;
   }
   if (a.action === 'tag-sek') { S.tagSek = S.tagSek || {}; S.tagSek[a.sek] = !S.tagSek[a.sek]; render(); return; }
+  if (a.action === 'nx-info') { S.nxInfo = S.nxInfo || {}; S.nxInfo[a.nr] = !S.nxInfo[a.nr]; render(); return; }
   if (a.action === 'nx-ruhe-auf') { S.nxAuf = S.nxAuf === a.nr ? '' : a.nr; render(); return; }
   if (a.action === 'nx-ruhe') {
     S.ninoxRuhe = Object.assign({}, S.ninoxRuhe || {});
@@ -6793,7 +6810,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-08c';
+var APP_STAND = '2026-12-08d';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
