@@ -645,6 +645,7 @@ function save() {
     localStorage.setItem('bs2_gruss_name', S.grussName);
     localStorage.setItem('bs2_signatur', S.signatur);
     localStorage.setItem('bs2_abr_unterschrift', S.abrUnterschrift || '');
+    if (S.ninoxStand) localStorage.setItem('bs2_ninox', JSON.stringify(S.ninoxStand));
     localStorage.setItem('bs2_gf_email', S.gfEmail);
     localStorage.setItem('bs2_gf_cc', S.gfCc);
     localStorage.setItem('bs2_intervalle', JSON.stringify(S.intervalle));
@@ -690,6 +691,7 @@ function load() {
     S.grussName = localStorage.getItem('bs2_gruss_name') || '';
     S.signatur = localStorage.getItem('bs2_signatur') || '';
     S.abrUnterschrift = localStorage.getItem('bs2_abr_unterschrift') || '';
+    try { var nx = localStorage.getItem('bs2_ninox'); if (nx) S.ninoxStand = JSON.parse(nx); } catch(e) {}
     S.gfEmail = localStorage.getItem('bs2_gf_email') || '';
     S.gfCc = localStorage.getItem('bs2_gf_cc') || '';
     var iv = localStorage.getItem('bs2_intervalle');
@@ -1488,6 +1490,7 @@ function vStandort() {
     '<div class="lb-panel"><h2>Begehung oder Meldung</h2><div style="padding:12px">' + startFormularHtml(locationOpts) + '</div></div>' +
     '<div class="lb-panel"><h2>Offene Mängel <small>' + maengel.length + '</small></h2><div style="padding:10px 10px 2px">' + mHtml + '</div></div>' +
     '<div class="lb-panel"><h2>Anlagen und Prüffristen <small>' + anlagen.length + '</small></h2>' + aHtml + '</div>' +
+    ninoxStandortHtml(loc) +
     '<div class="section-header">Begehungen und Meldungen</div>' +
     (verlauf.length ? verlauf.map(inspListeHtml).join('') : '<div class="lb-leer">Noch keine Begehung oder Meldung.</div>') +
     '</div>';
@@ -2993,6 +2996,85 @@ function offeneTagespunkte() {
   return (S.tagespunkte || []).filter(function(p) { return p && !p.erledigt && p.art !== 'termin' && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; });
 }
 
+/* ── NINOX (nur lesen, seit 08.12.2026) ──
+   Technik-Mängel werden in Ninox gepflegt (Entscheidung 28.10.2026), die App zeigt sie nur an. Den Stand liest
+   Claude über Chrome aus Ninox und legt ihn am Server als Einstellung ninoxStand ab ({stand, link, weg,
+   standorte: {Hirschgarten: [{nr, art, erfasst, prio, status, pflicht, pruefung, kategorie, text, bereich, von}]}}).
+   Status ändern nur in Ninox. Zum Abschalten NINOX_AN = false. */
+var NINOX_AN = true;
+var NINOX_TAG_STANDORT = 'Hirschgarten';
+var NINOX_WARTEN_TAGE = 14;   // Angebot-/Freigabeanfrage ohne Bewegung: ab so vielen Tagen „dran“
+var NINOX_PRUEF_TAGE = 30;    // ohne Statusprüfung seit so vielen Tagen: Hinweis
+var NINOX_ALT_TAGE = 7;       // Stand älter als das: Hinweis „neu holen“
+function ninoxListe(loc) {
+  var s = S.ninoxStand;
+  return NINOX_AN && s && s.standorte && Array.isArray(s.standorte[loc]) ? s.standorte[loc].filter(function(e) { return e && e.nr; }) : [];
+}
+function ninoxTage(e) { var d = e.pruefung || e.erfasst; return d ? Math.max(0, daysBetween(d, today())) : 0; }
+function ninoxVermieter(e) { return /m(ä|ae)ngelanzeige/i.test((e.pflicht || '') + ' ' + (e.status || '')); }
+function ninoxWartet(e) { return /anfrage|on hold/i.test(e.status || ''); }
+function ninoxDran(e) {
+  if (ninoxVermieter(e)) return null;
+  if (ninoxWartet(e) && ninoxTage(e) >= NINOX_WARTEN_TAGE) return { text: 'wartet ' + ninoxTage(e) + ' T', ton: e.prio === 1 ? 'crit' : 'warn', rang: e.prio === 1 ? 0 : 2 };
+  if (e.prio === 1 && !/on hold/i.test(e.status || '')) return { text: 'Prio 1', ton: 'crit', rang: 1 };
+  return null;
+}
+function ninoxStandText() {
+  var s = S.ninoxStand, ms = s && Date.parse(s.stand || '');
+  if (!ms) return '';
+  var d = new Date(ms), alt = Math.floor((Date.now() - ms) / 86400000);
+  return 'Stand ' + fmtDate(s.stand.slice(0, 10)) + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) +
+    (alt >= NINOX_ALT_TAGE ? ' · <b style="color:var(--crit)">' + alt + ' Tage alt, Claude bitten: „Ninox neu holen“</b>' : '');
+}
+function ninoxZeile(e, pill) {
+  var sub = [e.bereich, e.status, e.erfasst ? 'seit ' + fmtDate(e.erfasst) : ''].filter(Boolean).map(escH).join(' · ');
+  return '<li style="cursor:default"><span class="lb-icon">' + LB_ICON.technik + '</span><span class="t"><b>' + escH(e.nr) + ' · ' + escH(e.text) + '</b><span>' + sub + '</span></span>' +
+    (pill ? '<span class="lb-pill ' + pill.ton + '">' + escH(pill.text) + '</span>' : '<span></span>') + '</li>';
+}
+function ninoxFussHtml(loc, mitStandort) {
+  var s = S.ninoxStand || {};
+  return '<div style="padding:8px 12px 12px;font-size:12.5px;color:var(--text-light);line-height:1.5">' + ninoxStandText() + ' · nur lesen, Status in Ninox ändern<br>' +
+    (s.link ? '<a href="' + escH(s.link) + '" target="_blank" rel="noopener">In Ninox öffnen</a>' + (s.weg ? ' (' + escH(s.weg) + ')' : '') : '') +
+    (mitStandort ? ' · <span style="text-decoration:underline;cursor:pointer" data-action="go-standort" data-loc="' + escH(loc) + '">Alle ansehen</span>' : '') + '</div>';
+}
+// Mein Tag: nur was dran ist (Prio 1 bei uns, Anfragen ohne Antwort), höchstens 8 Zeilen
+function ninoxTagHtml() {
+  var loc = NINOX_TAG_STANDORT, liste = ninoxListe(loc);
+  if (!liste.length) return '';
+  var dran = liste.map(function(e) { return { e: e, p: ninoxDran(e) }; }).filter(function(x) { return x.p; })
+    .sort(function(a, b) { return a.p.rang - b.p.rang || ninoxTage(b.e) - ninoxTage(a.e); });
+  var ohnePruefung = liste.filter(function(e) { return !ninoxVermieter(e) && !ninoxDran(e) && ninoxTage(e) > NINOX_PRUEF_TAGE; }).length;
+  var zeigen = dran.slice(0, 8);
+  return '<div class="lb-panel"><h2>Ninox ' + escH(loc) + ' <small>' + (dran.length ? dran.length + ' dran' : 'nichts dran') + ' · ' + liste.length + ' offen</small></h2>' +
+    (zeigen.length ? '<ul class="lb-todo">' + zeigen.map(function(x) { return ninoxZeile(x.e, x.p); }).join('') + '</ul>' : '') +
+    (dran.length > zeigen.length || ohnePruefung ? '<div style="padding:6px 12px 0;font-size:13px">' +
+      (dran.length > zeigen.length ? (dran.length - zeigen.length) + ' weitere dran. ' : '') +
+      (ohnePruefung ? ohnePruefung + ' Einträge ohne Statusprüfung seit über ' + NINOX_PRUEF_TAGE + ' Tagen.' : '') + '</div>' : '') +
+    ninoxFussHtml(loc, true) + '</div>';
+}
+// Standortseite: alle offenen Ninox-Einträge, gruppiert
+function ninoxStandortHtml(loc) {
+  var liste = ninoxListe(loc);
+  if (!liste.length) return '';
+  var gruppen = [
+    { titel: 'Dran', auf: true, f: function(e) { return ninoxDran(e); } },
+    { titel: 'Selbst erledigen', auf: true, f: function(e) { return !ninoxDran(e) && !ninoxVermieter(e) && !ninoxWartet(e) && !/dienstleister/i.test(e.pflicht || ''); } },
+    { titel: 'Wartet oder Dienstleister', auf: false, f: function(e) { return !ninoxDran(e) && !ninoxVermieter(e) && (ninoxWartet(e) || /dienstleister/i.test(e.pflicht || '')); } },
+    { titel: 'Vermieter, Mängelanzeige', auf: false, f: function(e) { return ninoxVermieter(e); } }
+  ];
+  var nachPrio = function(a, b) { return (a.prio || 9) - (b.prio || 9) || String(b.erfasst).localeCompare(String(a.erfasst)); };
+  return '<div class="lb-panel"><h2>Technik aus Ninox <small>' + liste.length + ' offen</small></h2>' +
+    gruppen.map(function(g) {
+      var teil = liste.filter(g.f).sort(nachPrio);
+      if (!teil.length) return '';
+      return '<details' + (g.auf ? ' open' : '') + ' style="border-top:1px solid var(--border)"><summary style="padding:10px 12px;font-weight:700;cursor:pointer">' + g.titel + ' (' + teil.length + ')</summary>' +
+        '<ul class="lb-todo">' + teil.map(function(e) {
+          var p = ninoxDran(e) || (e.prio === 1 ? { text: 'Prio 1', ton: 'crit' } : ninoxTage(e) > NINOX_PRUEF_TAGE && !ninoxVermieter(e) ? { text: ninoxTage(e) + ' T ohne Prüfung', ton: '' } : null);
+          return ninoxZeile(e, p);
+        }).join('') + '</ul></details>';
+    }).join('') + ninoxFussHtml(loc, false) + '</div>';
+}
+
 function vMeinTag() {
   var alle = (S.tagespunkte || []).filter(function(p) { return p && p.id && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; })
     .sort(function(a, b) { return (a.nr || 0) - (b.nr || 0); });
@@ -3056,6 +3138,7 @@ function vMeinTag() {
       }).join('') + '</ul></div>';
   });
   if (!html) html = '<div class="lb-panel"><div class="lb-leer">' + (nErledigt ? 'Alles erledigt.' : 'Noch nichts da.') + ' Neue Punkte kommen Mo bis Do um 8:05, 12:25 und 15:40, Erledigtes wird zwischendurch abgehakt.</div></div>';
+  html += ninoxTagHtml();
   html += tagStartHtml() + tagFristenHtml();
   // Wartet auf Antwort (seit 10.11.2026): offene Mail-Vorgänge der Nachfass-Liste, nur zum Ansehen. Antwort da zuerst, dann nach Frist.
   var warten = (S.vorgaenge || []).filter(function(v) { return v && v.id && !v.aktion && (v.art === 'offen' || v.art === 'antwort'); })
@@ -4421,7 +4504,7 @@ function srvStatusHtml() {
    Bei Konflikten gewinnt die spätere Änderung. Vor dem ersten Abgleich vorhandene Einträge
    haben die Zeit 0, dann bleibt der Stand, der zuerst auf dem Server war. */
 var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege'];
-var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift'];
+var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand'];
 var syncTimer = null, syncBusy = false, syncAgain = false, syncMeta = null;
 
 function syncEintraege() {
@@ -6642,7 +6725,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-08a';
+var APP_STAND = '2026-12-08b';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
