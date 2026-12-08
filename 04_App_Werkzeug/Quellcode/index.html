@@ -2990,11 +2990,11 @@ var TAG_ERGEBNIS_VORLAGEN = ['Erreicht: ', 'Nicht erreicht, morgen nochmal', 'R�
 var FENSTER_NAME = { morgen: 'Morgen', mittag: 'Mittag', nachmittag: 'Heimfahrt' };
 
 function offeneTagespunkte() {
-  return (S.tagespunkte || []).filter(function(p) { return p && !p.erledigt && p.art !== 'termin' && p.art !== 'kalender' && p.art !== 'anforderung'; });
+  return (S.tagespunkte || []).filter(function(p) { return p && !p.erledigt && p.art !== 'termin' && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; });
 }
 
 function vMeinTag() {
-  var alle = (S.tagespunkte || []).filter(function(p) { return p && p.id && p.art !== 'kalender' && p.art !== 'anforderung'; })
+  var alle = (S.tagespunkte || []).filter(function(p) { return p && p.id && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; })
     .sort(function(a, b) { return (a.nr || 0) - (b.nr || 0); });
   var neuester = alle.reduce(function(m, p) { return (p.erstellt || '') > (m.erstellt || '') ? p : m; }, {});
   // Kopfzeile: heutiger Tag und Stand = jüngste Änderung (neuer Zettel oder Haken, auch vom Server), seit 10.11.2026
@@ -3430,12 +3430,18 @@ function vVorgaenge() {
       var ueber = v.art === 'offen' && v.frist && v.frist < today();
       var pill = v.art === 'offen' ? '<span class="lb-pill ' + (ueber ? 'crit' : '') + '">Frist ' + fmtDate(v.frist) + '</span>'
         : '<span class="lb-pill ' + (v.art === 'antwort' ? 'ok' : 'warn') + '">' + escH(v.status) + '</span>';
+      var nf = vgNachfrage(v);
       var knoepfe = v.aktion
-        ? '<div style="font-size:12px;color:var(--text-light);margin-top:8px">Gesendet an den Server: ' + (VORGANG_AKTION[v.aktion] || '') + '.</div>'
-        : '<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">' +
+        ? '<div style="font-size:12.5px;color:var(--text-light);margin-top:8px">Gesendet an den Server: ' + (VORGANG_AKTION[v.aktion] || '') + '.</div>'
+        : (nf && !nf.auftragStatus)
+        ? '<div style="font-size:12.5px;margin-top:8px">Nachfrage ist beim Server. Der Entwurf liegt in ein paar Minuten im Brandschutz-Gmail, gesendet wird nichts.</div>'
+        : (nf ? '<div style="font-size:12.5px;margin-top:8px">' + (nf.auftragStatus === 'rueckfrage' ? 'Rückfrage: ' : 'Nachfrage: ') + escH(nf.auftragErgebnis || 'erledigt') + '</div>' : '') +
+          '<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">' +
           '<button class="btn-outline" style="flex:1;min-width:90px;padding:8px" data-action="vorgang-erledigt" data-vid="' + escH(v.id) + '">Erledigt</button>' +
           (v.art === 'offen' ? '<button class="btn-outline" style="flex:1;min-width:90px;padding:8px" data-action="vorgang-nachfassen" data-vid="' + escH(v.id) + '">Jetzt nachfassen</button>' : '') +
-          '<button class="btn-outline" style="flex:1;min-width:90px;padding:8px" data-action="vorgang-frist" data-vid="' + escH(v.id) + '">' + (v.art === 'offen' ? 'Frist ändern' : 'Weiter warten') + '</button></div>';
+          (v.art === 'antwort' ? '<button class="btn-outline" style="flex:1;min-width:90px;padding:8px" data-action="vg-form" data-modus="nachfragen" data-vid="' + escH(v.id) + '">Nachfragen</button>' : '') +
+          '<button class="btn-outline" style="flex:1;min-width:90px;padding:8px" data-action="vg-form" data-modus="frist" data-vid="' + escH(v.id) + '">' + (v.art === 'offen' ? 'Frist ändern' : 'Weiter warten') + '</button></div>' +
+          vgFormHtml(v);
       return '<div class="card" style="margin:0 0 10px">' +
         '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b style="font-size:14px">' + escH(v.betreff) + '</b>' + pill + '</div>' +
         '<div style="font-size:12.5px;color:var(--text-light);margin-top:4px;line-height:1.5">an ' + escH(v.an) + (v.cc ? ', Kopie ' + escH(v.cc) : '') +
@@ -3475,6 +3481,74 @@ function vVorgangForm() {
     '<div class="form-group" style="flex:1"><label class="form-label">Antwort bis</label><input type="date" class="form-input" id="vg-frist" value="' + in7 + '"></div></div>' +
     '<div class="form-group"><label class="form-label">Zusatzfrage für die Erinnerung (optional)</label><textarea class="form-textarea" id="vg-zusatz"></textarea></div>' +
     '</div><div style="padding-bottom:calc(24px + var(--safe-bottom))"></div></div>';
+}
+
+/* Vorgänge: schnelle Frist und Nachfragen (seit 08.12.2026). Frist ohne Tippen (nur Mo bis Do), Nachfragen legt einen Auftrag
+   an den Server an (Art vorgangauftrag, nicht in Mein Tag sichtbar), der Server macht daraus einen Entwurf im Brandschutz-Gmail. */
+var VG_VORLAGEN = ['Anhang fehlt, bitte noch einmal schicken', 'Antwort ist unvollständig, bitte ergänzen', 'Nach Terminvorschlag fragen', 'Nach dem Angebot fragen'];
+
+function vgWerktag(tage) {
+  var d = new Date(Date.now() + tage * 86400000);
+  while (d.getDay() === 5 || d.getDay() === 6 || d.getDay() === 0) d = new Date(d.getTime() + 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+function vgNachfrage(v) {
+  var grenze = Date.now() - 3 * 86400000, best = null;
+  (S.tagespunkte || []).forEach(function(p) {
+    if (p && p.art === 'vorgangauftrag' && p.vorgangId === v.id && (Date.parse(p.erstellt || '') || 0) > grenze && (!best || p.erstellt > best.erstellt)) best = p;
+  });
+  return best;
+}
+
+function vgFormHtml(v) {
+  var f = S.vgForm;
+  if (!f || f.vid !== v.id) return '';
+  var id = escH(v.id);
+  if (f.modus === 'frist') {
+    var opts = [['In 3 Tagen', 3], ['In 1 Woche', 7], ['In 2 Wochen', 14], ['In 4 Wochen', 28]];
+    return '<div class="tag-auftrag-form" style="margin-top:10px;padding:10px;border-radius:8px;background:var(--band)"><div style="font-size:13px;margin-bottom:6px">Bis wann wartest du noch? (nur Mo bis Do)</div><div class="chips">' +
+      opts.map(function(o) { var t = vgWerktag(o[1]); return '<button class="tag-auftrag-knopf" data-action="vg-frist-tag" data-vid="' + id + '" data-tag="' + t + '">' + o[0] + ' · ' + WOCHENTAG_KURZ[new Date(t + 'T12:00:00').getDay()] + ' ' + fmtDate(t) + '</button>'; }).join('') +
+      '</div><div style="display:flex;gap:8px;margin-top:8px"><input type="date" class="form-input" id="vg-frist-datum" style="flex:1" min="' + today() + '">' +
+      '<button class="btn-outline" style="padding:8px" data-action="vg-frist-datum" data-vid="' + id + '">Übernehmen</button></div>' +
+      '<div style="margin-top:8px"><button class="btn-outline" style="width:100%;padding:8px" data-action="vg-zu">Abbrechen</button></div></div>';
+  }
+  return '<div class="tag-auftrag-form" style="margin-top:10px;padding:10px;border-radius:8px;background:var(--band)"><div class="chips">' +
+    VG_VORLAGEN.map(function(t, i) { return '<button class="tag-auftrag-knopf" data-action="vg-vorlage" data-idx="' + i + '">' + escH(t) + '</button>'; }).join('') +
+    '</div><textarea id="vg-nf-text" placeholder="Was soll in der Nachfrage stehen? Tippen oder mit dem Mikrofon der Tastatur sprechen." style="width:100%;min-height:70px;font-family:inherit;font-size:15px;padding:8px;box-sizing:border-box">' + escH(S.vgText || '') + '</textarea>' +
+    '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn-outline" style="flex:1;padding:9px" data-action="vg-zu">Abbrechen</button>' +
+    '<button class="btn-primary" style="flex:1;padding:9px" data-action="vg-nf-senden" data-vid="' + id + '">Entwurf anlegen</button></div></div>';
+}
+
+function vgFristSetzen(vid, iso) {
+  var v = vorgangFinden(vid);
+  if (!v || v.aktion) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) { alert('Bitte ein Datum auswählen.'); return; }
+  var tag = new Date(iso + 'T12:00:00').getDay();
+  if (tag < 1 || tag > 4) { alert('Bitte einen Tag von Montag bis Donnerstag wählen.'); return; }
+  if (iso < today()) { alert('Bitte ein Datum ab heute wählen.'); return; }
+  v.neueFrist = iso;
+  v.aktion = 'frist';
+  v.aktionAm = new Date().toISOString();
+  S.vgForm = null;
+  save();
+  render();
+}
+
+function vgNachfrageSenden(vid) {
+  var v = vorgangFinden(vid), feld = document.getElementById('vg-nf-text');
+  var text = ((feld && feld.value) || S.vgText || '').replace(/[<>|]/g, '').trim();
+  if (!v) return;
+  if (!text) { alert('Bitte zuerst eintragen, was in der Nachfrage stehen soll.'); return; }
+  var jetzt = new Date();
+  (S.tagespunkte = S.tagespunkte || []).push({ id: 'vga-' + jetzt.getTime(), art: 'vorgangauftrag', vorgangId: v.id, nr: 99,
+    titel: 'Nachfragen: ' + String(v.betreff || '').slice(0, 150), text: '', info: '', teile: [], nummer: '', datum: today(),
+    zeit: ('0' + jetzt.getHours()).slice(-2) + ':' + ('0' + jetzt.getMinutes()).slice(-2), fenster: 'manuell', erstellt: jetzt.toISOString(), erledigt: false, erledigtAm: '',
+    auftrag: ('Nachfass-Mail als Entwurf zum Mail-Vorgang „' + v.betreff + '“ an ' + v.an + ' (Antwort ist da, es fehlt noch etwas): ' + text).slice(0, 1000),
+    auftragAm: jetzt.toISOString(), auftragStatus: '', auftragErgebnis: '' });
+  S.vgForm = null; S.vgText = '';
+  save();
+  render();
 }
 
 function vorgangFinden(vid) {
@@ -5372,6 +5446,12 @@ document.addEventListener('click', function(e) {
   if (a.action === 'vorgang-erledigt') { vorgangAktion(a.vid, 'erledigt'); return; }
   if (a.action === 'vorgang-nachfassen') { vorgangAktion(a.vid, 'nachfassen'); return; }
   if (a.action === 'vorgang-frist') { vorgangAktion(a.vid, 'frist'); return; }
+  if (a.action === 'vg-form') { S.vgText = ''; S.vgForm = (S.vgForm && S.vgForm.vid === a.vid && S.vgForm.modus === a.modus) ? null : { vid: a.vid, modus: a.modus }; render(); return; }
+  if (a.action === 'vg-zu') { S.vgForm = null; S.vgText = ''; render(); return; }
+  if (a.action === 'vg-frist-tag') { vgFristSetzen(a.vid, a.tag); return; }
+  if (a.action === 'vg-frist-datum') { vgFristSetzen(a.vid, (document.getElementById('vg-frist-datum') || {}).value); return; }
+  if (a.action === 'vg-vorlage') { var vt = document.getElementById('vg-nf-text'); var vw2 = VG_VORLAGEN[parseInt(a.idx, 10)] || ''; if (vt) { vt.value = (vt.value ? vt.value.replace(/\s+$/, '') + ' ' : '') + vw2 + '. '; S.vgText = vt.value; vt.focus(); } return; }
+  if (a.action === 'vg-nf-senden') { vgNachfrageSenden(a.vid); return; }
   if (a.action === 'go-belege') { nav('belege'); return; }
   if (a.action === 'beleg-neu') { belegNeu(); return; }
   if (a.action === 'abrechnung-erstellen') { abrechnungAnfordern(a.monat); return; }
@@ -6562,7 +6642,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-11-26c';
+var APP_STAND = '2026-12-08a';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
