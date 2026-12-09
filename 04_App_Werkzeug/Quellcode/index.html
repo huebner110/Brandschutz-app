@@ -3112,6 +3112,8 @@ function ninoxTagHtml() {
     wartet.length ? wartet.length + ' warten auf Antwort' + (wartetLange ? ' (' + wartetLange + ' seit über ' + NINOX_WARTEN_TAGE + ' T)' : '') : '',
     lange ? lange + ' liegen über ' + NINOX_LANGE_TAGE + ' T' : '', ruhen ? ruhen + ' zurückgestellt' : ''].filter(Boolean).join(' · ');
   return '<div class="lb-panel"><h2>Ninox ' + escH(loc) + ' <small>' + (heute.length ? heute.length + ' heute machbar' : 'heute nichts machbar') + ' · ' + liste.length + ' offen</small></h2>' +
+    '<div class="nx-leiste"><span class="nx-titel">Sortieren</span>' + [['prio', 'Priorität'], ['neu', 'Neueste'], ['alt', 'Älteste'], ['bereich', 'Bereich']].map(function(s) {
+      return '<button class="tag-auftrag-knopf' + ((NINOX_SORT[S.nxSort] ? S.nxSort : 'neu') === s[0] ? ' an' : '') + '" data-action="nx-sort" data-wert="' + s[0] + '">' + s[1] + '</button>'; }).join('') + '</div>' +
     (zeigen.length ? '<ul class="lb-todo">' + zeigen.map(ninoxZeile).join('') + '</ul>' : '') +
     (rest ? '<div style="padding:6px 12px 0;font-size:13px">' + escH(rest) + '</div>' : '') +
     ninoxFussHtml(loc, true) + '</div>';
@@ -6819,7 +6821,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-09b';
+var APP_STAND = '2026-12-09c';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
