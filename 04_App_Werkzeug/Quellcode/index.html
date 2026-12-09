@@ -3047,9 +3047,10 @@ function ninoxPill(e) {
   if (!ninoxVermieter(e) && ninoxTage(e) > NINOX_LANGE_TAGE) return { text: ninoxTage(e) + ' T', ton: '' };
   return null;
 }
+function ninoxSortFn() { return NINOX_SORT[S.nxSort] || NINOX_SORT.neu; }
 var NINOX_SORT = {
   prio: function(a, b) { return (a.prio || 9) - (b.prio || 9) || ninoxTage(a) - ninoxTage(b); },
-  neu: function(a, b) { return String(b.erfasst || '').localeCompare(String(a.erfasst || '')); },
+  neu: function(a, b) { return String(b.erfasst || '').localeCompare(String(a.erfasst || '')) || (a.prio || 9) - (b.prio || 9); },
   alt: function(a, b) { return String(a.erfasst || '').localeCompare(String(b.erfasst || '')); },
   bereich: function(a, b) { return String(a.bereich || '').localeCompare(String(b.bereich || ''), 'de') || (a.prio || 9) - (b.prio || 9); }
 };
@@ -3102,7 +3103,7 @@ function ninoxFussHtml(loc, mitStandort) {
 function ninoxTagHtml() {
   var loc = NINOX_TAG_STANDORT, liste = ninoxListe(loc);
   if (!liste.length) return '';
-  var heute = liste.filter(ninoxMachbar).sort(NINOX_SORT.prio), zeigen = heute.slice(0, NINOX_TAG_MAX);
+  var heute = liste.filter(ninoxMachbar).sort(ninoxSortFn()), zeigen = heute.slice(0, NINOX_TAG_MAX);
   var wartet = liste.filter(function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && ninoxWartet(e); });
   var wartetLange = wartet.filter(function(e) { return ninoxTage(e) >= NINOX_WARTEN_TAGE; }).length;
   var lange = liste.filter(function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && !ninoxWartet(e) && !ninoxDienstleister(e) && ninoxTage(e) > NINOX_LANGE_TAGE; }).length;
@@ -3122,18 +3123,18 @@ function ninoxStandortHtml(loc) {
   var knopf = function(action, wert, text, an) {
     return '<button class="tag-auftrag-knopf' + (an ? ' an' : '') + '" data-action="' + action + '" data-wert="' + wert + '">' + text + '</button>';
   };
-  var alle = S.nxAnsicht === 'alle', heute = liste.filter(ninoxMachbar).sort(NINOX_SORT.prio);
+  var alle = S.nxAnsicht === 'alle', sort = NINOX_SORT[S.nxSort] ? S.nxSort : 'neu', heute = liste.filter(ninoxMachbar).sort(NINOX_SORT[sort]);
   var html = '<div class="lb-panel"><h2>Technik aus Ninox <small>' + liste.length + ' offen</small></h2>' +
-    '<div class="nx-leiste">' + knopf('nx-ansicht', 'heute', 'Heute machbar (' + heute.length + ')', !alle) + knopf('nx-ansicht', 'alle', 'Alle (' + liste.length + ')', alle) + '</div>';
+    '<div class="nx-leiste">' + knopf('nx-ansicht', 'heute', 'Heute machbar (' + heute.length + ')', !alle) + knopf('nx-ansicht', 'alle', 'Alle (' + liste.length + ')', alle) + '</div>' +
+    '<div class="nx-leiste"><span class="nx-titel">Sortieren</span>' +
+      [['prio', 'Priorität'], ['neu', 'Neueste'], ['alt', 'Älteste'], ['bereich', 'Bereich']].map(function(s) { return knopf('nx-sort', s[0], s[1], sort === s[0]); }).join('') + '</div>';
   if (!alle) {
     html += heute.length ? '<ul class="lb-todo">' + heute.map(ninoxZeile).join('') + '</ul>'
       : '<div style="padding:4px 12px 8px;font-size:13px;color:var(--text-light)">Heute nichts, was du selbst erledigen kannst. Alles andere unter „Alle“.</div>';
     return html + ninoxFussHtml(loc, false) + '</div>';
   }
-  var sort = NINOX_SORT[S.nxSort] ? S.nxSort : 'prio', zeit = S.nxZeit || 0;
-  html += '<div class="nx-leiste"><span class="nx-titel">Sortieren</span>' +
-      [['prio', 'Priorität'], ['neu', 'Neueste'], ['alt', 'Älteste'], ['bereich', 'Bereich']].map(function(s) { return knopf('nx-sort', s[0], s[1], sort === s[0]); }).join('') + '</div>' +
-    '<div class="nx-leiste"><span class="nx-titel">Zeigen</span>' +
+  var zeit = S.nxZeit || 0;
+  html += '<div class="nx-leiste"><span class="nx-titel">Zeigen</span>' +
       [[0, 'Alle'], [30, 'bis 30 T'], [90, 'bis 90 T']].map(function(w) { return knopf('nx-zeit', w[0], w[1], zeit === w[0]); }).join('') +
       knopf('nx-ruhende', '1', 'Zurückgestellte, Erledigte', !!S.nxRuhende) + '</div>';
   var sicht = liste.filter(function(e) { return (!zeit || ninoxTage(e) <= zeit) && (S.nxRuhende || !ninoxRuheBis(e)); }).sort(NINOX_SORT[sort]);
@@ -6818,7 +6819,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-09a';
+var APP_STAND = '2026-12-09b';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
