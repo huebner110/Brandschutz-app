@@ -3029,8 +3029,10 @@ function ninoxDienstleister(e) { return /dienstleister/i.test(e.pflicht || ''); 
 function ninoxRuheBis(e) {
   var r = (S.ninoxRuhe || {})[e.nr];
   if (!r || !r.bis) return '';
-  return r.bis === 'dauerhaft' || r.bis >= today() ? r.bis : '';
+  return r.bis === 'dauerhaft' || r.bis === 'erledigt' || r.bis >= today() ? r.bis : '';
 }
+function ninoxLokalDatum(plus) { var d = new Date(); d.setDate(d.getDate() + plus); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function ninoxErledigtAm(e) { var r = (S.ninoxRuhe || {})[e.nr]; return r && r.bis === 'erledigt' ? (r.am || '') : ''; }
 function ninoxPlusTage(n) { var d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().split('T')[0]; }
 // Heute machbar: selbst zu erledigen, nicht wartend, nicht beim Vermieter oder Dienstleister, nicht zurückgestellt, nicht lange liegend
 function ninoxMachbar(e) {
@@ -3038,6 +3040,7 @@ function ninoxMachbar(e) {
 }
 function ninoxPill(e) {
   var r = ninoxRuheBis(e);
+  if (r === 'erledigt') return { text: 'erledigt ' + fmtDate(ninoxErledigtAm(e)), ton: '' };
   if (r) return { text: r === 'dauerhaft' ? 'ausgeblendet' : 'Ruhe bis ' + fmtDate(r), ton: '' };
   if (ninoxWartet(e) && ninoxTage(e) >= NINOX_WARTEN_TAGE) return { text: 'wartet ' + ninoxTage(e) + ' T', ton: 'warn' };
   if (e.prio === 1 && !ninoxVermieter(e)) return { text: 'Prio 1', ton: 'crit' };
@@ -3057,7 +3060,8 @@ function ninoxZeile(e) {
   if (S.nxAuf === e.nr) {
     wahl = '<span class="nx-ruhe">' + (r
       ? '<button class="tag-auftrag-knopf an" data-action="nx-ruhe" data-nr="' + nr + '" data-bis="">Wieder zeigen</button>'
-      : [['28', '4 Wochen Ruhe'], ['91', '3 Monate Ruhe'], ['dauerhaft', 'Dauerhaft ausblenden']].map(function(w) {
+      : (S.nxModus === 'erl' ? [['erledigt:0', 'Heute erledigt'], ['erledigt:1', 'Gestern erledigt'], ['erledigt:2', 'Vorgestern erledigt']]
+        : [['28', '4 Wochen Ruhe'], ['91', '3 Monate Ruhe'], ['dauerhaft', 'Dauerhaft ausblenden']]).map(function(w) {
           return '<button class="tag-auftrag-knopf" data-action="nx-ruhe" data-nr="' + nr + '" data-bis="' + w[0] + '">' + w[1] + '</button>';
         }).join('')) +
       '<button class="tag-auftrag-knopf" data-action="nx-ruhe-auf" data-nr="">Abbrechen</button></span>';
@@ -3067,7 +3071,8 @@ function ninoxZeile(e) {
     var zeilen = [['Text', e.text], ['Art', e.art], ['Kategorie', e.kategorie], ['Bereich', e.bereich], ['Status', e.status],
       ['Zuständig', e.pflicht], ['Priorität', e.prio ? String(e.prio) : ''], ['Erfasst', e.erfasst ? fmtDate(e.erfasst) + (e.von ? ' von ' + e.von : '') : (e.von || '')],
       ['Letzte Prüfung', e.pruefung ? fmtDate(e.pruefung) : ''], ['Ohne Bewegung', ninoxTage(e) ? ninoxTage(e) + ' Tage' : ''],
-      ['Ruhe', r ? (r === 'dauerhaft' ? 'dauerhaft ausgeblendet' : 'bis ' + fmtDate(r)) : '']];
+      ['Ruhe', r && r !== 'erledigt' ? (r === 'dauerhaft' ? 'dauerhaft ausgeblendet' : 'bis ' + fmtDate(r)) : ''],
+      ['Erledigt', r === 'erledigt' ? fmtDate(ninoxErledigtAm(e)) + ' (in der App, Ninox noch offen)' : '']];
     // weitere Felder, falls der Abruf später mehr aus Ninox mitbringt (z. B. Bemerkung)
     Object.keys(e).forEach(function(k) {
       if (['nr', 'text', 'art', 'kategorie', 'bereich', 'status', 'pflicht', 'prio', 'erfasst', 'von', 'pruefung'].indexOf(k) === -1 && e[k] && typeof e[k] !== 'object')
@@ -3077,6 +3082,7 @@ function ninoxZeile(e) {
   }
   return '<li style="cursor:default"><span class="lb-icon">' + LB_ICON.technik + '</span><span class="t nx-t' + (info ? ' auf' : '') + '" data-action="nx-info" data-nr="' + nr + '"><b>' + nr + ' · ' + escH(e.text) + '</b><span>' + sub + '</span></span>' +
     '<span class="nx-rechts">' + (pill ? '<span class="lb-pill ' + pill.ton + '">' + escH(pill.text) + '</span>' : '') +
+    (r ? '' : '<button class="tag-auftrag-knopf" data-action="nx-erl-auf" data-nr="' + nr + '">Erledigt</button>') +
     '<button class="tag-auftrag-knopf" data-action="nx-ruhe-auf" data-nr="' + nr + '">' + (r ? 'Zeigen' : 'Ruhe') + '</button></span>' + info + wahl + '</li>';
 }
 function ninoxStandText() {
@@ -3129,13 +3135,13 @@ function ninoxStandortHtml(loc) {
       [['prio', 'Priorität'], ['neu', 'Neueste'], ['alt', 'Älteste'], ['bereich', 'Bereich']].map(function(s) { return knopf('nx-sort', s[0], s[1], sort === s[0]); }).join('') + '</div>' +
     '<div class="nx-leiste"><span class="nx-titel">Zeigen</span>' +
       [[0, 'Alle'], [30, 'bis 30 T'], [90, 'bis 90 T']].map(function(w) { return knopf('nx-zeit', w[0], w[1], zeit === w[0]); }).join('') +
-      knopf('nx-ruhende', '1', 'Zurückgestellte', !!S.nxRuhende) + '</div>';
+      knopf('nx-ruhende', '1', 'Zurückgestellte, Erledigte', !!S.nxRuhende) + '</div>';
   var sicht = liste.filter(function(e) { return (!zeit || ninoxTage(e) <= zeit) && (S.nxRuhende || !ninoxRuheBis(e)); }).sort(NINOX_SORT[sort]);
   var gruppen = [
     { titel: 'Selbst erledigen', auf: true, f: function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && !ninoxWartet(e) && !ninoxDienstleister(e); } },
     { titel: 'Wartet oder Dienstleister', auf: false, f: function(e) { return !ninoxRuheBis(e) && !ninoxVermieter(e) && (ninoxWartet(e) || ninoxDienstleister(e)); } },
     { titel: 'Vermieter, Mängelanzeige', auf: false, f: function(e) { return !ninoxRuheBis(e) && ninoxVermieter(e); } },
-    { titel: 'Zurückgestellt', auf: true, f: function(e) { return !!ninoxRuheBis(e); } }
+    { titel: 'Zurückgestellt oder erledigt', auf: true, f: function(e) { return !!ninoxRuheBis(e); } }
   ];
   var teile = gruppen.map(function(g) {
     var teil = sicht.filter(g.f);
@@ -5582,10 +5588,12 @@ document.addEventListener('click', function(e) {
   }
   if (a.action === 'tag-sek') { S.tagSek = S.tagSek || {}; S.tagSek[a.sek] = !S.tagSek[a.sek]; render(); return; }
   if (a.action === 'nx-info') { S.nxInfo = S.nxInfo || {}; S.nxInfo[a.nr] = !S.nxInfo[a.nr]; render(); return; }
-  if (a.action === 'nx-ruhe-auf') { S.nxAuf = S.nxAuf === a.nr ? '' : a.nr; render(); return; }
+  if (a.action === 'nx-ruhe-auf') { S.nxAuf = (S.nxAuf === a.nr && S.nxModus !== 'erl') ? '' : a.nr; S.nxModus = 'ruhe'; render(); return; }
+  if (a.action === 'nx-erl-auf') { S.nxAuf = (S.nxAuf === a.nr && S.nxModus === 'erl') ? '' : a.nr; S.nxModus = 'erl'; render(); return; }
   if (a.action === 'nx-ruhe') {
     S.ninoxRuhe = Object.assign({}, S.ninoxRuhe || {});
     if (!a.bis) delete S.ninoxRuhe[a.nr];
+    else if (/^erledigt:/.test(a.bis)) S.ninoxRuhe[a.nr] = { bis: 'erledigt', am: ninoxLokalDatum(-(+a.bis.split(':')[1] || 0)) };
     else S.ninoxRuhe[a.nr] = { bis: a.bis === 'dauerhaft' ? 'dauerhaft' : ninoxPlusTage(+a.bis), am: today() };
     S.nxAuf = ''; save(); render(); return;
   }
@@ -6810,7 +6818,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-08d';
+var APP_STAND = '2026-12-09a';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
