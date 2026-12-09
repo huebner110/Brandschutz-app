@@ -3187,7 +3187,7 @@ function vMeinTag() {
         if (TAG_AUFTRAG && !g.ohneHaken && !p.erledigt) rechts = '<span class="tag-rechts" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + rechts.replace(/^<span class="tag-rechts">|<\/span>$/g, '') +
           (verschiebbar ? '<button class="tag-auftrag-knopf" data-action="tag-verschieben" data-tid="' + escH(p.id) + '">↷ Verschieben</button>'
             : '<button class="tag-auftrag-knopf" data-action="tag-auftrag" data-tid="' + escH(p.id) + '">' + (g.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + '</button>') +
-          (g.art === 'anruf' && TAG_NACHFASSMAIL ? '<button class="tag-auftrag-knopf" data-action="tag-nachfass" data-tid="' + escH(p.id) + '">✉ Nachfassmail</button>' : '') + '</span>';
+          ((g.art === 'anruf' || tagStrichZeilen(p).length) && TAG_NACHFASSMAIL ? '<button class="tag-auftrag-knopf" data-action="tag-nachfass" data-tid="' + escH(p.id) + '">✉ Nachfassmail</button>' : '') + '</span>';
         var auftragZeile = !TAG_AUFTRAG || !p.auftrag ? '' : '<span class="auftrag">' + (p.verschiebenAuf ? 'Verschieben auf ' + fmtDate(p.verschiebenAuf) : (p.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + ': ' + escH(p.auftrag)) + ' · ' +
           (p.auftragStatus === 'erledigt' ? 'erledigt' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
             : p.auftragStatus === 'rueckfrage' ? 'Rückfrage' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
@@ -3204,7 +3204,7 @@ function vMeinTag() {
           '<span class="t' + (info ? ' tag-info-an" data-action="tag-info" data-tid="' + escH(p.id) : '') + '"><b>' + escH(p.titel) + (p.art === 'hirschgarten' ? ' <span style="display:inline;font-weight:400;color:var(--text-light)">· braucht Mac</span>' : '') + (teile.length ? ' <span style="display:inline;font-weight:400;color:var(--text-light)">(' + teileFertig + ' von ' + teile.length + ')</span>' : '') + (nummer && g.art === 'anruf' ? ' <span style="display:inline;font-weight:400;color:var(--text-light)">' + escH(p.nummer) + '</span>' : '') + '</b>' +
           (p.text ? '<span>' + escH(p.text) + '</span>' : '') +
           (info ? '<span class="tag-mehr">' + (infoAuf ? 'Weniger ▴' : 'Mehr ▾') + '</span>' : '') +
-          (infoAuf ? '<span class="tag-info">' + info.split(/\n/).map(escH).join('<br>') + (teile.length ? '<span class="tag-teile">' + teile.map(function(t, i) {
+          (infoAuf ? '<span class="tag-info">' + tagInfoZeilen(p, info) + (teile.length ? '<span class="tag-teile">' + teile.map(function(t, i) {
             // Jedes Thema kann eine eigene Kurzinfo haben (Feld info, seit 10.11.2026): „Mehr ▾“ klappt sie unter dem Thema auf
             var tAuf = t.info && S.tagTeilInfoOffen === p.id + ':' + i;
             return '<span class="tag-teil-zeile"><button type="button" class="tag-teil' + (t.erledigt ? ' an' : '') + '" data-action="tag-teil" data-tid="' + escH(p.id) + '" data-idx="' + i + '"><span class="tag-teil-box">' + (t.erledigt ? '&#10003;' : '') + '</span>' + escH(t.text) + '</button>' +
@@ -3384,11 +3384,12 @@ function tagVerschiebenSenden(tid) {
 // Nachfassmail an die angerufene Person mit allen offenen Mängeln und Mail-Vorgängen (seit 09.12.2026). Zum Abschalten false.
 var TAG_NACHFASSMAIL = true;
 function tagNachfassPerson(p) {
-  var teile = String(p.titel || '').split(',');
-  var name = teile[0].replace(/\(.*?\)/g, '').trim(), firma = (teile[1] || (String(p.titel || '').match(/\(([^)]*)\)/) || [])[1] || '').trim();
+  var teile = String(p.titel || '').split(':')[0].split(',');
+  var name = teile[0].replace(/\(.*?\)/g, '').trim(), firma = (teile[1] || (String(teile[0]).match(/\(([^)]*)\)/) || [])[1] || '').trim();
   var worte = name.split(/\s+/).filter(function(w) { return w.length >= 3; });
   var nach = (worte[worte.length - 1] || '').toLowerCase(), vor = (worte[0] || '').toLowerCase();
-  var kont = (S.kontakte || []).filter(function(k) { return k && k.name && nach && String(k.name).toLowerCase().indexOf(nach) >= 0; });
+  var nachU = nach.replace(/oe/g, 'ö').replace(/ae/g, 'ä').replace(/ue/g, 'ü');
+  var kont = (S.kontakte || []).filter(function(k) { var kn = k && String(k.name || '').toLowerCase(); return kn && nach && (kn.indexOf(nach) >= 0 || kn.indexOf(nachU) >= 0); });
   var mail = '', stand = [], haustechnik = false;
   kont.forEach(function(k) {
     if (k.email && !mail) mail = k.email;
@@ -3396,6 +3397,19 @@ function tagNachfassPerson(p) {
     if (/^haustechniker/i.test(String(k.rolle || '').trim())) haustechnik = true;
   });
   return { name: name, firma: firma, vor: vor, nach: nach, mail: mail, standorte: stand, haustechnik: haustechnik };
+}
+// Strich-Zeilen im Stand („- Thema“) bekommen ein Kästchen: nur Angehakte kommen in die Nachfassmail (Standard: alle an)
+function tagStrichZeilen(p) {
+  var res = [];
+  String((p && p.info) || '').split(/\n/).forEach(function(z, i) { if (/^\s*-\s+\S/.test(z)) res.push({ idx: i, text: z.replace(/^\s*-\s+/, '').trim() }); });
+  return res;
+}
+function tagStrichAn(p, idx) { return (S.tagStrich || {})[p.id + ':' + idx] !== false; }
+function tagInfoZeilen(p, info) {
+  return info.split(/\n/).map(function(z, i) {
+    if (!(TAG_NACHFASSMAIL && !p.erledigt && p.info && /^\s*-\s+\S/.test(z))) return escH(z);
+    return '<label style="display:flex;gap:8px;align-items:flex-start;padding:3px 0"><input type="checkbox" data-action="tag-strich" data-tid="' + escH(p.id) + '" data-idx="' + i + '"' + (tagStrichAn(p, i) ? ' checked' : '') + ' style="margin-top:4px"><span>' + escH(z.replace(/^\s*-\s+/, '')) + '</span></label>';
+  }).join('<br>').replace(/<\/label><br>/g, '</label>');
 }
 function tagNachfassKurz(t, n) { t = String(t || '').replace(/\\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).replace(/\\s+\\S*$/, '') + ' …' : t; }
 function tagNachfassKandidaten(p) {
@@ -3433,7 +3447,7 @@ function tagNachfassForm(p) {
     return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;font-size:14px"><input type="checkbox" data-action="tag-nachfass-wahl" data-key="' + escH(x.key) + '"' + (S.tagNachfassWahl[x.key] ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + escH(x.art) + '</b> ' + escH(x.text) + '</span></label>';
   }).join('') : '<div style="font-size:14px;color:var(--text-light);padding:4px 0">Keine offenen Mängel oder Vorgänge zu dieser Person gefunden. Du kannst unten trotzdem einen Text eintragen.</div>';
   return '<li class="tag-auftrag-form"><div style="font-weight:700;margin-bottom:4px">Nachfassmail an ' + escH(pe.name || p.titel) + (pe.mail ? '' : ' <span style="font-weight:400;color:var(--text-light)">(keine E-Mail im Kontakt, Claude sucht sie)</span>') + '</div>' +
-    '<div style="font-size:13px;color:var(--text-light);margin-bottom:4px">Alles Angehakte kommt in eine Mail.</div>' + zeilen +
+    '<div style="font-size:13px;color:var(--text-light);margin-bottom:4px">Alles Angehakte kommt in eine Mail.' + (tagStrichZeilen(p).length ? ' Dazu die ' + tagStrichZeilen(p).filter(function(s) { return tagStrichAn(p, s.idx); }).length + ' angehakten Punkte aus dem Stand.' : '') + '</div>' + zeilen +
     '<textarea id="tag-nachfass-text" placeholder="Was soll noch drinstehen? (freiwillig)">' + escH(S.tagNachfassText || '') + '</textarea>' +
     '<div class="knoepfe"><button class="btn-outline" data-action="tag-nachfass-abbrechen">Abbrechen</button>' +
     '<button class="btn-primary" data-action="tag-nachfass-senden" data-tid="' + escH(p.id) + '">Entwurf anlegen lassen</button></div></li>';
@@ -3444,10 +3458,11 @@ function tagNachfassSenden(tid) {
   var feld = document.getElementById('tag-nachfass-text'); if (feld) S.tagNachfassText = feld.value;
   var pe = tagNachfassPerson(p), gewaehlt = tagNachfassKandidaten(p).filter(function(x) { return (S.tagNachfassWahl || {})[x.key]; });
   var zusatz = (S.tagNachfassText || '').replace(/[<>|]/g, '').trim();
-  if (!gewaehlt.length && !zusatz) { alert('Bitte mindestens einen Punkt anhaken oder einen Text eintragen.'); return; }
+  var striche = tagStrichZeilen(p).filter(function(s) { return tagStrichAn(p, s.idx); });
+  if (!gewaehlt.length && !zusatz && !striche.length) { alert('Bitte mindestens einen Punkt anhaken oder einen Text eintragen.'); return; }
   var kopf = 'SAMMEL-NACHFASSMAIL: Eine einzige Nachfass-Mail als Entwurf an ' + pe.name + (pe.firma ? ' (' + pe.firma + ')' : '') + (pe.mail ? ', ' + pe.mail : '') +
     ' zu diesen offenen Punkten (nach Standort geordnet, je Punkt Stand und Bitte um Rückmeldung mit Datum):';
-  var text = kopf + gewaehlt.map(function(x) { return '\n- ' + x.text; }).join('') + (zusatz ? '\nZusatz von Thomas: ' + zusatz : '');
+  var text = kopf + striche.map(function(s) { return '\n- ' + s.text; }).join('') + gewaehlt.map(function(x) { return '\n- ' + x.text; }).join('') + (zusatz ? '\nZusatz von Thomas: ' + zusatz : '');
   p.auftrag = text.slice(0, 3000);
   p.auftragAm = new Date().toISOString();
   p.auftragStatus = ''; p.auftragErgebnis = '';
@@ -5739,6 +5754,7 @@ document.addEventListener('click', function(e) {
   if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; S.tagAuftragOffen = null; render(); return; }
   if (a.action === 'tag-nachfass-abbrechen') { S.tagNachfassOffen = null; S.tagNachfassWahl = null; S.tagNachfassText = ''; render(); return; }
   if (a.action === 'tag-nachfass-senden') { tagNachfassSenden(a.tid); return; }
+  if (a.action === 'tag-strich') { (S.tagStrich = S.tagStrich || {})[a.tid + ':' + a.idx] = !((S.tagStrich || {})[a.tid + ':' + a.idx] !== false); return; }
   if (a.action === 'tag-nachfass-wahl') { (S.tagNachfassWahl = S.tagNachfassWahl || {})[a.key] = !S.tagNachfassWahl[a.key]; return; }
   if (a.action === 'tag-auftrag') { S.tagAuftragOffen = S.tagAuftragOffen === a.tid ? null : a.tid; S.tagNachfassOffen = null; S.tagAuftragText = ''; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) t.focus(); }, 50); return; }
@@ -6902,7 +6918,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-09d';
+var APP_STAND = '2026-12-09e';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
