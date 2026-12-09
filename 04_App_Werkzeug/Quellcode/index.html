@@ -3186,7 +3186,8 @@ function vMeinTag() {
         var verschiebbar = TAG_VERSCHIEBEN && tagIstBegehung(p) && !p.erledigt && !(p.verschiebenAuf && p.auftragStatus !== 'rueckfrage');
         if (TAG_AUFTRAG && !g.ohneHaken && !p.erledigt) rechts = '<span class="tag-rechts" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + rechts.replace(/^<span class="tag-rechts">|<\/span>$/g, '') +
           (verschiebbar ? '<button class="tag-auftrag-knopf" data-action="tag-verschieben" data-tid="' + escH(p.id) + '">↷ Verschieben</button>'
-            : '<button class="tag-auftrag-knopf" data-action="tag-auftrag" data-tid="' + escH(p.id) + '">' + (g.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + '</button>') + '</span>';
+            : '<button class="tag-auftrag-knopf" data-action="tag-auftrag" data-tid="' + escH(p.id) + '">' + (g.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + '</button>') +
+          (g.art === 'anruf' && TAG_NACHFASSMAIL ? '<button class="tag-auftrag-knopf" data-action="tag-nachfass" data-tid="' + escH(p.id) + '">✉ Nachfassmail</button>' : '') + '</span>';
         var auftragZeile = !TAG_AUFTRAG || !p.auftrag ? '' : '<span class="auftrag">' + (p.verschiebenAuf ? 'Verschieben auf ' + fmtDate(p.verschiebenAuf) : (p.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + ': ' + escH(p.auftrag)) + ' · ' +
           (p.auftragStatus === 'erledigt' ? 'erledigt' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
             : p.auftragStatus === 'rueckfrage' ? 'Rückfrage' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
@@ -3215,6 +3216,7 @@ function vMeinTag() {
               (tAuf ? '<span class="tag-teil-info">' + String(t.info).split(/\n/).map(escH).join('<br>') + tagDokumenteHtml(p.id, i, t) + '</span>' : '') + '</span>'; }).join('') + '</span>' : '') + (auftragZeile ? '<span class="tag-ergebnis">' + auftragZeile + '</span>' : '') + '</span>' : '') + (info ? '' : auftragZeile) +
           (p.erledigt && p.erledigtGrund ? '<span class="auftrag">' + escH(p.erledigtGrund) + '</span>' : '') + '</span>' + rechts + '</li>' +
           (TAG_AUFTRAG && S.tagAuftragOffen === p.id ? tagAuftragForm(p) : '') +
+          (TAG_NACHFASSMAIL && S.tagNachfassOffen === p.id ? tagNachfassForm(p) : '') +
           (TAG_VERSCHIEBEN && S.tagVerschiebenOffen === p.id ? tagVerschiebenForm(p) : '');
       }).join('') + '</ul></div>';
   });
@@ -3375,6 +3377,81 @@ function tagVerschiebenSenden(tid) {
   p.auftragAm = new Date().toISOString();
   p.auftragStatus = ''; p.auftragErgebnis = '';
   S.tagVerschiebenOffen = null; S.tagVerschiebenAuf = ''; S.tagAuftragText = '';
+  save();
+  render();
+}
+
+// Nachfassmail an die angerufene Person mit allen offenen Mängeln und Mail-Vorgängen (seit 09.12.2026). Zum Abschalten false.
+var TAG_NACHFASSMAIL = true;
+function tagNachfassPerson(p) {
+  var teile = String(p.titel || '').split(',');
+  var name = teile[0].replace(/\(.*?\)/g, '').trim(), firma = (teile[1] || (String(p.titel || '').match(/\(([^)]*)\)/) || [])[1] || '').trim();
+  var worte = name.split(/\s+/).filter(function(w) { return w.length >= 3; });
+  var nach = (worte[worte.length - 1] || '').toLowerCase(), vor = (worte[0] || '').toLowerCase();
+  var kont = (S.kontakte || []).filter(function(k) { return k && k.name && nach && String(k.name).toLowerCase().indexOf(nach) >= 0; });
+  var mail = '', stand = [], haustechnik = false;
+  kont.forEach(function(k) {
+    if (k.email && !mail) mail = k.email;
+    if (k.standort && stand.indexOf(k.standort) < 0) stand.push(k.standort);
+    if (/^haustechniker/i.test(String(k.rolle || '').trim())) haustechnik = true;
+  });
+  return { name: name, firma: firma, vor: vor, nach: nach, mail: mail, standorte: stand, haustechnik: haustechnik };
+}
+function tagNachfassKurz(t, n) { t = String(t || '').replace(/\\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).replace(/\\s+\\S*$/, '') + ' …' : t; }
+function tagNachfassKandidaten(p) {
+  var pe = tagNachfassPerson(p), liste = [];
+  var suche = [pe.nach, pe.firma.toLowerCase()].filter(function(s) { return s && s.length >= 4; });
+  var trifft = function(t) { t = String(t || '').toLowerCase(); return suche.some(function(s) { return t.indexOf(s) >= 0; }); };
+  offeneMaengelAlle().forEach(function(it) {
+    var m = it.mangel, z = String(m.zustaendig || '');
+    var seine = trifft(z) || (pe.haustechnik && pe.standorte.indexOf(it.insp.standort) >= 0 && mangelFallPruefen(it).fall === 'A');
+    if (!seine) return;
+    var gs = mangelGesendet(m);
+    liste.push({ key: 'm:' + it.insp.id + ':' + m.id, art: 'Mangel', ort: it.insp.standort,
+      text: it.insp.standort + ': ' + tagNachfassKurz(mangelTitel(m), 120) + (m.frist ? ' (Frist ' + fmtDate(m.frist) + ')' : '') + (gs && gs.gesendet ? ' (am ' + fmtDate(gs.gesendet) + ' gemeldet)' : '') });
+  });
+  liste.sort(function(a, b) { return String(a.ort).localeCompare(String(b.ort)); });
+  var ids = (p.bezug && p.bezug.vorgaenge) || [], eigen = pe.mail.toLowerCase();
+  (S.vorgaenge || []).forEach(function(v) {
+    if (!v || !v.id || v.aktion) return;
+    if (!(ids.indexOf(v.id) >= 0 || (eigen && String(v.an || '').toLowerCase().indexOf(eigen) >= 0 && (v.art === 'offen' || v.art === 'antwort')))) return;
+    liste.push({ key: 'v:' + v.id, art: 'Mail', ort: '', text: 'Offener Mail-Vorgang „' + String(v.betreff || '').slice(0, 90) + '“' + (v.gesendet ? ' (gesendet ' + fmtDate(v.gesendet) + ')' : '') + (v.frist ? ', Frist ' + fmtDate(v.frist) : '') });
+  });
+  if (suche.length) {
+    var nx = S.ninoxStand && S.ninoxStand.standorte || {};
+    Object.keys(nx).forEach(function(loc) { (nx[loc] || []).forEach(function(e) {
+      if (!e || !e.nr || ninoxErledigtAm(e) || !trifft((e.text || '') + ' ' + (e.von || ''))) return;
+      liste.push({ key: 'n:' + e.nr, art: 'Ninox', ort: loc, text: loc + ' (Ninox ' + e.nr + '): ' + String(e.text || '').slice(0, 110) });
+    }); });
+  }
+  return liste;
+}
+function tagNachfassForm(p) {
+  var k = tagNachfassKandidaten(p), pe = tagNachfassPerson(p);
+  if (!S.tagNachfassWahl) S.tagNachfassWahl = k.reduce(function(o, x) { o[x.key] = true; return o; }, {});
+  var zeilen = k.length ? k.map(function(x) {
+    return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;font-size:14px"><input type="checkbox" data-action="tag-nachfass-wahl" data-key="' + escH(x.key) + '"' + (S.tagNachfassWahl[x.key] ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + escH(x.art) + '</b> ' + escH(x.text) + '</span></label>';
+  }).join('') : '<div style="font-size:14px;color:var(--text-light);padding:4px 0">Keine offenen Mängel oder Vorgänge zu dieser Person gefunden. Du kannst unten trotzdem einen Text eintragen.</div>';
+  return '<li class="tag-auftrag-form"><div style="font-weight:700;margin-bottom:4px">Nachfassmail an ' + escH(pe.name || p.titel) + (pe.mail ? '' : ' <span style="font-weight:400;color:var(--text-light)">(keine E-Mail im Kontakt, Claude sucht sie)</span>') + '</div>' +
+    '<div style="font-size:13px;color:var(--text-light);margin-bottom:4px">Alles Angehakte kommt in eine Mail.</div>' + zeilen +
+    '<textarea id="tag-nachfass-text" placeholder="Was soll noch drinstehen? (freiwillig)">' + escH(S.tagNachfassText || '') + '</textarea>' +
+    '<div class="knoepfe"><button class="btn-outline" data-action="tag-nachfass-abbrechen">Abbrechen</button>' +
+    '<button class="btn-primary" data-action="tag-nachfass-senden" data-tid="' + escH(p.id) + '">Entwurf anlegen lassen</button></div></li>';
+}
+function tagNachfassSenden(tid) {
+  var p = (S.tagespunkte || []).filter(function(x) { return x && x.id === tid; })[0];
+  if (!p) return;
+  var feld = document.getElementById('tag-nachfass-text'); if (feld) S.tagNachfassText = feld.value;
+  var pe = tagNachfassPerson(p), gewaehlt = tagNachfassKandidaten(p).filter(function(x) { return (S.tagNachfassWahl || {})[x.key]; });
+  var zusatz = (S.tagNachfassText || '').replace(/[<>|]/g, '').trim();
+  if (!gewaehlt.length && !zusatz) { alert('Bitte mindestens einen Punkt anhaken oder einen Text eintragen.'); return; }
+  var kopf = 'SAMMEL-NACHFASSMAIL: Eine einzige Nachfass-Mail als Entwurf an ' + pe.name + (pe.firma ? ' (' + pe.firma + ')' : '') + (pe.mail ? ', ' + pe.mail : '') +
+    ' zu diesen offenen Punkten (nach Standort geordnet, je Punkt Stand und Bitte um Rückmeldung mit Datum):';
+  var text = kopf + gewaehlt.map(function(x) { return '\n- ' + x.text; }).join('') + (zusatz ? '\nZusatz von Thomas: ' + zusatz : '');
+  p.auftrag = text.slice(0, 3000);
+  p.auftragAm = new Date().toISOString();
+  p.auftragStatus = ''; p.auftragErgebnis = '';
+  S.tagNachfassOffen = null; S.tagNachfassWahl = null; S.tagNachfassText = '';
   save();
   render();
 }
@@ -5659,7 +5736,11 @@ document.addEventListener('click', function(e) {
     S.tagAuftragOffen = a.tid; S.tagAuftragText = (tp.art === 'anruf' ? 'Ergebnis zu „' : 'Auftrag zu „') + tt.text + '“: '; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 50); return;
   }
-  if (a.action === 'tag-auftrag') { S.tagAuftragOffen = S.tagAuftragOffen === a.tid ? null : a.tid; S.tagAuftragText = ''; render();
+  if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; S.tagAuftragOffen = null; render(); return; }
+  if (a.action === 'tag-nachfass-abbrechen') { S.tagNachfassOffen = null; S.tagNachfassWahl = null; S.tagNachfassText = ''; render(); return; }
+  if (a.action === 'tag-nachfass-senden') { tagNachfassSenden(a.tid); return; }
+  if (a.action === 'tag-nachfass-wahl') { (S.tagNachfassWahl = S.tagNachfassWahl || {})[a.key] = !S.tagNachfassWahl[a.key]; return; }
+  if (a.action === 'tag-auftrag') { S.tagAuftragOffen = S.tagAuftragOffen === a.tid ? null : a.tid; S.tagNachfassOffen = null; S.tagAuftragText = ''; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) t.focus(); }, 50); return; }
   if (a.action === 'tag-auftrag-vorlage') { var tv = document.getElementById('tag-auftrag-text'); var vw = tagAuftragVorlagen(S.tagAuftragOffen)[parseInt(a.idx, 10)] || '';
     S.tagAuftragText = tv && tv.value.trim() ? tv.value.trim() + '. ' + vw : vw; if (tv) { tv.value = S.tagAuftragText; tv.focus(); } return; }
@@ -6821,7 +6902,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-09c';
+var APP_STAND = '2026-12-09d';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
