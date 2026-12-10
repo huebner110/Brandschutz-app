@@ -476,6 +476,9 @@ var S = {
   tagespunkte: [],
   vorgaenge: [],
   belege: [],
+  arbeitszeit: [],
+  azForm: null,
+  azMonat: '',
   belegEntwurf: null,
   editAufgabeId: null,
   aufgabenFilter: 'aktiv',
@@ -667,6 +670,7 @@ function save() {
     localStorage.setItem('bs2_tagespunkte', JSON.stringify(S.tagespunkte));
     localStorage.setItem('bs2_vorgaenge', JSON.stringify(S.vorgaenge));
     localStorage.setItem('bs2_belege', JSON.stringify(S.belege));
+    localStorage.setItem('bs2_arbeitszeit', JSON.stringify(S.arbeitszeit));
     localStorage.setItem('bs2_srv_url', S.srvUrl);
     localStorage.setItem('bs2_srv_key', S.srvKey);
   } catch(e) { console.warn('Storage full', e); }
@@ -724,6 +728,8 @@ function load() {
     S.vorgaenge = vg ? JSON.parse(vg) : [];
     var bl = localStorage.getItem('bs2_belege');
     S.belege = bl ? JSON.parse(bl) : [];
+    var az = localStorage.getItem('bs2_arbeitszeit');
+    S.arbeitszeit = az ? JSON.parse(az) : [];
     S.intervalle = iv ? JSON.parse(iv) : {};
     S.srvUrl = localStorage.getItem('bs2_srv_url') || '';
     S.srvKey = localStorage.getItem('bs2_srv_key') || '';
@@ -952,6 +958,7 @@ function render() {
     vorgaenge: vVorgaenge,
     'vorgang-form': vVorgangForm,
     belege: vBelege,
+    arbeitszeit: vArbeitszeit,
     'beleg-form': vBelegForm,
     standort: vStandort
   };
@@ -968,7 +975,7 @@ function render() {
 
 /* ── LEISTE UNTEN ── Welche Seite zu welchem Reiter gehört */
 var TAB_VIEWS = { home: 'home', dashboard: 'home', standort: 'home', tag: 'tag', 'maengel-global': 'maengel', termine: 'tag',
-  mehr: 'mehr', aufgaben: 'mehr', technik: 'mehr', unterweisungen: 'mehr', 'uw-standort': 'mehr', vorschlaege: 'mehr', vorgaenge: 'vorgaenge', 'vorgang-form': 'vorgaenge', belege: 'mehr',
+  mehr: 'mehr', aufgaben: 'mehr', technik: 'mehr', unterweisungen: 'mehr', 'uw-standort': 'mehr', vorschlaege: 'mehr', vorgaenge: 'vorgaenge', 'vorgang-form': 'vorgaenge', belege: 'mehr', arbeitszeit: 'tag',
   matrix: 'mehr', 'qr-codes': 'mehr', settings: 'mehr', hilfe: 'mehr' };
 
 function tabLeisteHtml(aktiv) {
@@ -996,6 +1003,7 @@ function vMehr() {
     { action: 'go-vorschlaege', icon: 'mail', titel: 'Vorschläge aus Mails', sub: nv ? nv + ' neu' : 'keine neuen', ton: nv ? 'warn' : '' },
     { action: 'go-termine', icon: 'begehung', titel: 'Terminkalender', sub: 'alle Fristen: Anlagen, Begehungen, Aufgaben' },
     { action: 'go-belege', icon: 'aufgabe', titel: 'Belege', sub: belegeZuPruefen().length ? belegeZuPruefen().length + ' zu prüfen' : 'fotografieren für die Techniker-Abrechnung', ton: belegeZuPruefen().length ? 'warn' : '' },
+    { action: 'go-arbeitszeit', icon: 'begehung', titel: 'Arbeitszeit', sub: 'Überstundenkonto ' + azText(azSaldo()) },
     { action: 'go-matrix', icon: 'begehung', titel: 'Compliance-Matrix', sub: 'alle Standorte als Tabelle' },
     { action: 'go-qr', icon: 'begehung', titel: 'QR-Codes', sub: 'zum Aushang je Standort' },
     { action: 'go-settings', icon: 'technik', titel: 'Einstellungen', sub: 'Allgemein, Server, Daten' },
@@ -3244,7 +3252,7 @@ function vMeinTag() {
         '<span class="t"><b>' + escH(p.titel) + '</b><span class="auftrag">' + (uhr ? uhr + ' · ' : '') + escH(p.erledigtGrund || 'von dir abgehakt') + '</span></span></li>';
     }).join('') + '</ul></div>';
   if (TAG_ZETTEL_KNOPF) html = tagZettelKnopf() + html;
-  html = tagFeierabendHtml() + html;
+  html = azKarte() + tagFeierabendHtml() + html;
   if (TAG_KALENDER) html = '<div class="tag-raster">' + tagKalender() + '<div>' + html + '</div></div>';
   return '<div class="header header-dark"><div class="header-center"><div class="header-title-sm">Mein Tag</div>' +
     '<div class="header-sub">' + sub + '</div></div>' +
@@ -3995,6 +4003,219 @@ function belegeZuPruefen() {
   return (S.belege || []).filter(function(b) { return b && b.pruefen; });
 }
 
+/* ── ARBEITSZEIT UND ÜBERSTUNDENKONTO ──
+   Ein Eintrag je Tag (id az-JJJJ-MM-TT): kommen, gehen, pause und soll in Minuten.
+   art 'frei' = Überstunden abgebaut (ganzer Tag). id az-start = Anfangsstand des Kontos.
+   Plus/Minus = gehen - kommen - pause - soll. Mo bis Do 8 Stunden Soll, sonst 0. */
+var AZ_SOLL = 480, AZ_PAUSE = 30;
+var AZ_TAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+function azDatum(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function azUhr(d) { return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+function azMin(t) { var m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; }
+function azZeit(min) { var a = Math.abs(Math.round(min)); return Math.floor(a / 60) + ':' + ('0' + a % 60).slice(-2); }
+function azText(min) { return (min > 0 ? '+' : min < 0 ? '−' : '±') + azZeit(min); }
+function azWochentag(datum) { return new Date(datum + 'T12:00:00').getDay(); }
+function azSollFuer(datum) { var w = azWochentag(datum); return w >= 1 && w <= 4 ? AZ_SOLL : 0; }
+function azEintrag(id) { return (S.arbeitszeit || []).filter(function(x) { return x && x.id === id; })[0]; }
+function azTage() {
+  return (S.arbeitszeit || []).filter(function(x) { return x && x.datum && x.id !== 'az-start'; })
+    .sort(function(a, b) { return a.datum.localeCompare(b.datum); });
+}
+// Gearbeitete Minuten ohne Pause, null solange nicht ausgestempelt
+function azGearbeitet(e) {
+  var k = azMin(e.kommen), g = azMin(e.gehen);
+  if (e.art === 'frei') return 0;
+  if (k === null || g === null) return null;
+  return Math.max(0, g - k - (+e.pause || 0));
+}
+function azPlus(e) { var a = azGearbeitet(e); return a === null ? null : a - (+e.soll || 0); }
+function azStart() { var s = azEintrag('az-start'); return s ? +s.minuten || 0 : 0; }
+function azSaldo() { return azTage().reduce(function(m, e) { return m + (azPlus(e) || 0); }, azStart()); }
+
+function azSpeichern(e) {
+  var arr = S.arbeitszeit || (S.arbeitszeit = []);
+  e.geaendert = new Date().toISOString();
+  for (var i = 0; i < arr.length; i++) { if (arr[i] && arr[i].id === e.id) { arr[i] = e; save(); return; } }
+  arr.push(e); save();
+}
+
+function azKarte() {
+  var jetzt = new Date(), heute = azDatum(jetzt), e = azEintrag('az-' + heute);
+  var saldo = azSaldo(), mitte, knopf;
+  if (!e) {
+    mitte = 'Noch nicht eingestempelt';
+    knopf = '<button class="btn-primary" style="width:100%" data-action="az-kommen">▶ Einstempeln</button>';
+  } else if (e.art === 'frei') {
+    mitte = 'Heute frei (Überstunden abgebaut)';
+    knopf = '';
+  } else if (!e.gehen) {
+    var ende = azMin(e.kommen) + (+e.soll || 0) + (+e.pause || 0);
+    mitte = 'Seit <b>' + escH(e.kommen) + '</b>' + (e.soll ? ' · Feierabend ab <b>' + azZeit(ende % 1440) + ' Uhr</b>' : '');
+    knopf = '<button class="btn-primary" style="width:100%" data-action="az-gehen">■ Ich gehe</button>';
+  } else {
+    mitte = 'Heute ' + escH(e.kommen) + ' bis ' + escH(e.gehen) + ' · <b>' + azText(azPlus(e)) + '</b>';
+    knopf = '';
+  }
+  // Vergessene Tage: ohne Ausstempeln zählen sie nicht aufs Konto
+  var offen = azTage().filter(function(x) { return x.datum < heute && x.art !== 'frei' && !x.gehen; });
+  return '<div class="lb-panel"><h2 data-action="go-arbeitszeit" style="cursor:pointer">Arbeitszeit <small>Konto ' + azText(saldo) + ' Std ›</small></h2>' +
+    '<div style="padding:10px 12px"><div style="margin-bottom:' + (knopf ? '8px' : '0') + '">' + mitte + '</div>' + knopf +
+    (e && e.art !== 'frei' ? '<button class="tag-teil-mehr" style="background:none;border:0;color:var(--primary);margin-top:8px;padding-left:0" data-action="az-bearbeiten" data-datum="' + heute + '">Uhrzeit ändern</button>' : '') +
+    (offen.length ? '<button class="tag-teil-mehr" style="background:none;border:0;color:var(--primary);margin-top:8px;padding-left:0;display:block" data-action="az-bearbeiten" data-datum="' + offen[0].datum + '">⚠ Am ' + fmtDate(offen[0].datum) + ' fehlt das Ausstempeln – nachtragen</button>' : '') +
+    '</div></div>';
+}
+
+function azFormHtml() {
+  var f = S.azForm;
+  if (!f) return '';
+  var feld = function(id, label, typ, wert) {
+    return '<label style="display:block;margin-bottom:8px;font-size:13px">' + label +
+      '<input type="' + typ + '" id="' + id + '" value="' + escH(String(wert == null ? '' : wert)) + '" style="display:block;width:100%;box-sizing:border-box;padding:8px;font-size:16px;margin-top:3px"></label>';
+  };
+  var innen;
+  if (f.start) {
+    var s = azStart();
+    innen = '<div style="font-size:13px;margin-bottom:8px">Wie viele Überstunden hattest du, bevor du hier angefangen hast?</div>' +
+      feld('az-start-wert', 'Stunden:Minuten (z. B. 12:30, bei Minusstunden -2:00)', 'text', (s < 0 ? '-' : '') + azZeit(s)) +
+      '<button class="btn-primary" style="width:100%" data-action="az-start-ok">Speichern</button>';
+  } else {
+    innen = feld('az-datum', 'Tag', 'date', f.datum) +
+      '<div style="display:flex;gap:8px"><div style="flex:1">' + feld('az-von', 'Gekommen', 'time', f.kommen) + '</div><div style="flex:1">' + feld('az-bis', 'Gegangen', 'time', f.gehen) + '</div></div>' +
+      feld('az-pause', 'Pause in Minuten', 'number', f.pause) + feld('az-notiz', 'Notiz (freiwillig)', 'text', f.notiz) +
+      '<button class="btn-primary" style="width:100%;margin-bottom:8px" data-action="az-ok">Speichern</button>' +
+      '<button class="btn-outline" style="width:100%;margin-bottom:8px" data-action="az-frei">Ganzen Tag frei genommen (Überstunden abbauen)</button>' +
+      (azEintrag('az-' + f.datum) ? '<button class="btn-outline" style="width:100%;margin-bottom:8px" data-action="az-loeschen">Tag löschen</button>' : '');
+  }
+  return '<div class="lb-panel"><h2>' + (f.start ? 'Anfangsstand' : 'Tag eintragen') + '</h2><div style="padding:10px 12px">' + innen +
+    '<button class="btn-outline" style="width:100%;margin-top:8px" data-action="az-zu">Abbrechen</button></div></div>';
+}
+
+function azMonatName(m) {
+  return ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][+m.slice(5) - 1] + ' ' + m.slice(0, 4);
+}
+
+function vArbeitszeit() {
+  var tage = azTage(), monate = {};
+  tage.forEach(function(e) { var m = e.datum.slice(0, 7); (monate[m] = monate[m] || []).push(e); });
+  var html = '<div class="lb-panel"><h2>Überstundenkonto</h2><div style="padding:14px 12px;font-size:30px;font-weight:700">' + azText(azSaldo()) + ' <span style="font-size:15px;font-weight:400">Stunden</span></div></div>';
+  html += azFormHtml();
+  if (!S.azForm) html += '<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn-primary" style="flex:1" data-action="az-neu">+ Tag eintragen</button>' +
+    '<button class="btn-outline" style="flex:1" data-action="az-excel">Excel-Liste</button></div>';
+  Object.keys(monate).sort().reverse().forEach(function(m) {
+    var summe = monate[m].reduce(function(x, e) { return x + (azPlus(e) || 0); }, 0);
+    html += '<div class="lb-panel"><h2>' + azMonatName(m) + ' <small>' + azText(summe) + '</small></h2><ul class="lb-todo">' + monate[m].slice().reverse().map(function(e) {
+      var p = azPlus(e);
+      return '<li data-action="az-bearbeiten" data-datum="' + e.datum + '" style="cursor:pointer"><span class="t"><b>' + AZ_TAGE[azWochentag(e.datum)] + ', ' + fmtDate(e.datum) + '</b><span>' +
+        (e.art === 'frei' ? 'Frei genommen' : escH(e.kommen) + ' bis ' + (e.gehen ? escH(e.gehen) + ' · ' + azZeit(azGearbeitet(e)) + ' Std' : '…')) +
+        (e.notiz ? ' · ' + escH(e.notiz) : '') + '</span></span>' +
+        '<b style="margin-left:auto;white-space:nowrap;color:' + (p > 0 ? '#2e7d32' : p < 0 ? '#c62828' : 'inherit') + '">' + (p === null ? 'offen' : azText(p)) + '</b></li>';
+    }).join('') + '</ul></div>';
+  });
+  if (!tage.length) html += '<div class="lb-panel"><div class="lb-leer">Noch keine Tage eingetragen.</div></div>';
+  html += '<button class="btn-outline" style="width:100%" data-action="az-start">Anfangsstand ändern (' + azText(azStart()) + ')</button>';
+  return '<div class="header header-dark"><div class="header-center"><div class="header-title-sm">Arbeitszeit</div><div class="header-sub">32 Stunden, Montag bis Donnerstag</div></div></div>' +
+    '<div class="content lb">' + html + '<div style="padding-bottom:calc(24px + var(--safe-bottom))"></div></div>';
+}
+
+// Excel: Blatt „Tage“ mit laufendem Kontostand, Blatt „Monate“ mit Summen. Stunden als Zahl, damit man rechnen kann.
+function azExcelDaten() {
+  var std = function(min) { return Math.round(min / 60 * 100) / 100; };
+  var konto = azStart(), monate = {};
+  var tage = [['Datum', 'Tag', 'Gekommen', 'Gegangen', 'Pause (Min)', 'Gearbeitet (Std)', 'Soll (Std)', 'Plus/Minus (Std)', 'Plus/Minus', 'Kontostand (Std)', 'Notiz'],
+    ['Anfangsstand', '', '', '', '', '', '', '', '', std(konto), '']];
+  azTage().forEach(function(e) {
+    var p = azPlus(e);
+    if (p === null) return;
+    konto += p;
+    var m = e.datum.slice(0, 7), x = monate[m] || (monate[m] = { n: 0, ist: 0, soll: 0, plus: 0 });
+    if (e.art !== 'frei') x.n++;
+    x.ist += azGearbeitet(e); x.soll += +e.soll || 0; x.plus += p; x.konto = konto;
+    tage.push([fmtDate(e.datum), AZ_TAGE[azWochentag(e.datum)], e.art === 'frei' ? 'frei' : e.kommen, e.art === 'frei' ? '' : e.gehen, e.art === 'frei' ? '' : +e.pause || 0,
+      std(azGearbeitet(e)), std(+e.soll || 0), std(p), azText(p), std(konto), e.notiz || '']);
+  });
+  var ueber = [['Monat', 'Arbeitstage', 'Gearbeitet (Std)', 'Soll (Std)', 'Plus/Minus (Std)', 'Kontostand am Monatsende (Std)']];
+  Object.keys(monate).sort().forEach(function(m) {
+    var x = monate[m];
+    ueber.push([azMonatName(m), x.n, std(x.ist), std(x.soll), std(x.plus), std(x.konto)]);
+  });
+  return { tage: tage, monate: ueber };
+}
+
+function azExcel() {
+  if (typeof XLSX === 'undefined') { alert('Excel-Baustein noch nicht geladen. Bitte kurz online gehen und nochmal tippen.'); return; }
+  var d = azExcelDaten(), wb = XLSX.utils.book_new();
+  [['Monate', d.monate, [18, 12, 17, 11, 17, 30]], ['Tage', d.tage, [14, 5, 11, 11, 12, 17, 10, 17, 11, 17, 30]]].forEach(function(b) {
+    var ws = XLSX.utils.aoa_to_sheet(b[1]);
+    ws['!cols'] = b[2].map(function(w) { return { wch: w }; });
+    Object.keys(ws).forEach(function(k) {
+      var c = ws[k], sp = k.replace(/\d/g, ''), kopf = k[0] !== '!' && b[1][0][XLSX.utils.decode_col(sp)];
+      if (c && c.t === 'n' && /\(Std\)/.test(kopf || '')) c.z = '0.00';
+    });
+    XLSX.utils.book_append_sheet(wb, ws, b[0]);
+  });
+  var typ = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  var name = 'Arbeitszeit_' + azDatum(new Date()) + '.xlsx';
+  var blob = new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: typ });
+  var file = new File([blob], name, { type: typ });
+  if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: name }).catch(function(){}); return; }
+  var url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url; link.download = name; link.click();
+  setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
+}
+
+function azFormFuer(datum) {
+  var e = azEintrag('az-' + datum) || {};
+  return { datum: datum, kommen: e.kommen || '08:30', gehen: e.gehen || (e.kommen && datum === azDatum(new Date()) ? '' : '17:00'), pause: e.pause == null ? AZ_PAUSE : e.pause, notiz: e.notiz || '' };
+}
+
+function azAktion(a) {
+  var jetzt = new Date(), heute = azDatum(jetzt);
+  var wert = function(id) { return (document.getElementById(id) || {}).value || ''; };
+  if (a.action === 'go-arbeitszeit') { S.azForm = null; nav('arbeitszeit'); return; }
+  if (a.action === 'az-kommen') {
+    if (!azEintrag('az-' + heute)) azSpeichern({ id: 'az-' + heute, datum: heute, kommen: azUhr(jetzt), gehen: '', pause: AZ_PAUSE, soll: azSollFuer(heute), notiz: '' });
+    render(); return;
+  }
+  if (a.action === 'az-gehen') {
+    var e = azEintrag('az-' + heute);
+    if (e && !e.gehen) { e.gehen = azUhr(jetzt); azSpeichern(e); }
+    render(); return;
+  }
+  if (a.action === 'az-bearbeiten') { S.azForm = azFormFuer(a.datum); nav('arbeitszeit'); window.scrollTo(0, 0); return; }
+  if (a.action === 'az-neu') { S.azForm = azFormFuer(heute); render(); return; }
+  if (a.action === 'az-start') { S.azForm = { start: true }; render(); window.scrollTo(0, 0); return; }
+  if (a.action === 'az-zu') { S.azForm = null; render(); return; }
+  if (a.action === 'az-excel') { azExcel(); return; }
+  if (a.action === 'az-start-ok') {
+    var m = /^\s*([+\-−])?\s*(\d{1,4})(?:[:.,](\d{1,2}))?\s*$/.exec(wert('az-start-wert'));
+    if (!m || (m[3] && (m[3].length !== 2 || +m[3] > 59))) { alert('Bitte so eingeben: 12:30'); return; }
+    var min = +m[2] * 60 + +(m[3] || 0);
+    azSpeichern({ id: 'az-start', minuten: m[1] && m[1] !== '+' ? -min : min });
+    S.azForm = null; render(); return;
+  }
+  var datum = wert('az-datum');
+  if (!datum) { alert('Bitte den Tag wählen.'); return; }
+  if (a.action === 'az-ok') {
+    var von = wert('az-von'), bis = wert('az-bis');
+    if (!von) { alert('Bitte eintragen, wann du gekommen bist.'); return; }
+    if (bis && azMin(bis) <= azMin(von)) { alert('„Gegangen“ muss nach „Gekommen“ liegen.'); return; }
+    if (!bis && datum !== heute) { alert('Bitte eintragen, wann du gegangen bist.'); return; }
+    azSpeichern({ id: 'az-' + datum, datum: datum, kommen: von, gehen: bis, pause: Math.max(0, parseInt(wert('az-pause'), 10) || 0), soll: azSollFuer(datum), notiz: wert('az-notiz').trim() });
+    S.azForm = null; render(); return;
+  }
+  if (a.action === 'az-frei') {
+    if (!azSollFuer(datum)) { alert('Das ist kein Arbeitstag (Montag bis Donnerstag).'); return; }
+    azSpeichern({ id: 'az-' + datum, datum: datum, art: 'frei', kommen: '', gehen: '', pause: 0, soll: azSollFuer(datum), notiz: wert('az-notiz').trim() });
+    S.azForm = null; render(); return;
+  }
+  if (a.action === 'az-loeschen') {
+    if (!confirm('Den ' + fmtDate(datum) + ' löschen?')) return;
+    S.arbeitszeit = S.arbeitszeit.filter(function(x) { return x.id !== 'az-' + datum; });
+    S.azForm = null; save(); render(); return;
+  }
+}
+
 function vBelege() {
   var nachMonat = {};
   (S.belege || []).forEach(function(b) {
@@ -4676,7 +4897,7 @@ function srvStatusHtml() {
    Weicht der Fingerabdruck beim Speichern ab, gilt der Eintrag als geändert und wird gesendet.
    Bei Konflikten gewinnt die spätere Änderung. Vor dem ersten Abgleich vorhandene Einträge
    haben die Zeit 0, dann bleibt der Stand, der zuerst auf dem Server war. */
-var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege'];
+var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege', 'arbeitszeit'];
 var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand', 'ninoxRuhe'];
 var syncTimer = null, syncBusy = false, syncAgain = false, syncMeta = null;
 
@@ -5724,6 +5945,7 @@ document.addEventListener('click', function(e) {
   if (a.action === 'vg-vorlage') { var vt = document.getElementById('vg-nf-text'); var vw2 = VG_VORLAGEN[parseInt(a.idx, 10)] || ''; if (vt) { vt.value = (vt.value ? vt.value.replace(/\s+$/, '') + ' ' : '') + vw2 + '. '; S.vgText = vt.value; vt.focus(); } return; }
   if (a.action === 'vg-nf-senden') { vgNachfrageSenden(a.vid); return; }
   if (a.action === 'go-belege') { nav('belege'); return; }
+  if (a.action.indexOf('az-') === 0 || a.action === 'go-arbeitszeit') { azAktion(a); return; }
   if (a.action === 'beleg-neu') { belegNeu(); return; }
   if (a.action === 'abrechnung-erstellen') { abrechnungAnfordern(a.monat); return; }
   if (a.action === 'abrechnung-mail') { abrechnungAnfordern(a.monat, 'abrechnung-mail'); return; }
@@ -6918,7 +7140,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-10a';
+var APP_STAND = '2026-12-10b';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
