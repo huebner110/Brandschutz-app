@@ -6780,7 +6780,7 @@ function protokollDokument(opt) {
   });
 
   var maengelSection = '<h2>Mängelliste</h2>' + (maengel.length ? kurzTabelleHtml(maengel, insp, checks)
-    : '<p style="font-size:9pt">Bei dieser Begehung wurden keine Mängel festgestellt.</p>');
+    : '<p style="font-size:9pt">Bei dieser Begehung wurden keine Mängel festgestellt.</p>') + erledigtHtml(insp);
 
   var sigSection = '';
   if (insp.unterschrift) {
@@ -6918,7 +6918,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-09e';
+var APP_STAND = '2026-12-10a';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
@@ -6965,6 +6965,42 @@ function protokollClListeText(insp) {
       '\n  Stand: ' + (massn || 'noch offen' + (mc.uebernommen && mc.uebernommenSeit ? ' seit ' + fmtDate(mc.uebernommenSeit) : '')) +
       (mc.frist ? '\n  Frist: ' + fmtDate(mc.frist) : '');
   }).join('\n\n');
+}
+/* Seit der letzten Begehung erledigt (10.12.2026): alle Mängel des Standorts (auch Direktmeldungen), die zwischen der
+   letzten Begehung vor dieser und dem Tag dieser Begehung behoben wurden. Nur Titel und Datum, keine Vermerke. */
+function erledigtSeitLetzter(insp) {
+  var vorige = (S.inspections || []).filter(function(i) {
+    return i.id !== insp.id && i.standort === insp.standort && !i.schnellmeldung && (i.datum || '') < (insp.datum || '');
+  }).sort(nachDatumAbsteigend)[0];
+  if (!vorige) return { seit: '', liste: [] };
+  var gesehen = {}, liste = [];
+  (insp.maengel || []).forEach(function(m) { if (!m.behoben) gesehen[mangelTitel(m)] = true; }); // noch offen ist nicht erledigt
+  (S.inspections || []).concat([insp]).forEach(function(i) {
+    if (i.standort !== insp.standort) return;
+    (i.maengel || []).forEach(function(m) {
+      if (!m.behoben || !m.behobDatum || m.behobDatum < vorige.datum || m.behobDatum > insp.datum) return;
+      if (m.weiterIn || /\[[^\]]*(Fehleintrag|Doppel)/.test(m.beschreibung || '')) return;
+      var titel = mangelTitel(m);
+      if (gesehen[titel]) return;
+      gesehen[titel] = true;
+      liste.push({ titel: titel, am: m.behobDatum });
+    });
+  });
+  liste.sort(function(a, b) { return b.am.localeCompare(a.am); });
+  return { seit: vorige.datum, liste: liste };
+}
+function erledigtText(insp) {
+  var e = erledigtSeitLetzter(insp);
+  if (!e.liste.length) return '';
+  return 'Seit der letzten Begehung (' + fmtDate(e.seit) + ') erledigt:\n\n' + e.liste.map(function(x) {
+    return '- ' + x.titel + ' (erledigt am ' + fmtDate(x.am) + ')';
+  }).join('\n') + '\n\n';
+}
+function erledigtHtml(insp) {
+  var e = erledigtSeitLetzter(insp);
+  if (!e.liste.length) return '';
+  return '<h2>Seit der letzten Begehung (' + fmtDate(e.seit) + ') erledigt</h2><table class="kf-tab"><thead><tr><th style="width:85%">Mangel</th><th style="width:15%">Erledigt am</th></tr></thead><tbody>' +
+    e.liste.map(function(x) { return '<tr class="kf"><td>' + escH(x.titel) + '</td><td>' + fmtDate(x.am) + '</td></tr>'; }).join('') + '</tbody></table>';
 }
 // Geschäftsleitung (05.11.2026): wichtig = offen und (Haken Bedenkenanzeige, kritisch oder Entscheidung nötig), Rest nur als Anzahl
 function protokollGlBloecke(insp) {
@@ -7035,6 +7071,7 @@ function protokollMailText(insp, ziel, mitAnhang) {
     body = anrede + ',\n\n' +
       'am ' + fmtDate(insp.datum) + ' habe ich die Brandschutzbegehung in ' + insp.standort + ' gemacht. ' + anhang + '\n\n' +
       (c.offen ? block1 + block2 : 'Es sind keine Mängel offen.\n\n') +
+      erledigtText(insp) +
       (du ? 'Meld dich gerne, falls du Fragen hast.' : 'Meldet euch gerne, falls ihr Fragen habt.') +
       '\n\nViele Grüße' + (S.signatur ? '\n\n' + S.signatur : '');
     // Nachfassen: früheste Frist der wichtigen Punkte; nur zur Information: keine eigene Frist (Server nimmt 7 Tage)
@@ -7052,6 +7089,7 @@ function protokollMailText(insp, ziel, mitAnhang) {
           (hinweise.length ? 'Bitte beachten:\n' + hinweise.join('\n') + '\n\n' : '') +
           'Stand der offenen Punkte:\n\n' + clListe + '\n\n'
         : 'Offene Mängel gibt es aktuell keine.\n\n') +
+      erledigtText(insp) +
       (du ? 'Wenn dir im Haus etwas dazu auffällt, sag mir bitte Bescheid.' : 'Wenn euch im Haus etwas dazu auffällt, sagt mir bitte Bescheid.') +
       '\n\nBeste Grüße' + (S.grussName ? '\n' + S.grussName : '') + (S.signatur ? '\n\n' + S.signatur : '');
   }
