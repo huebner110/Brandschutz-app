@@ -477,6 +477,7 @@ var S = {
   vorgaenge: [],
   belege: [],
   arbeitszeit: [],
+  zugaenge: [],
   azForm: null,
   azMonat: '',
   belegEntwurf: null,
@@ -671,6 +672,7 @@ function save() {
     localStorage.setItem('bs2_vorgaenge', JSON.stringify(S.vorgaenge));
     localStorage.setItem('bs2_belege', JSON.stringify(S.belege));
     localStorage.setItem('bs2_arbeitszeit', JSON.stringify(S.arbeitszeit));
+    localStorage.setItem('bs2_zugaenge', JSON.stringify(S.zugaenge));
     localStorage.setItem('bs2_srv_url', S.srvUrl);
     localStorage.setItem('bs2_srv_key', S.srvKey);
   } catch(e) { console.warn('Storage full', e); }
@@ -730,6 +732,7 @@ function load() {
     S.belege = bl ? JSON.parse(bl) : [];
     var az = localStorage.getItem('bs2_arbeitszeit');
     S.arbeitszeit = az ? JSON.parse(az) : [];
+    S.zugaenge = JSON.parse(localStorage.getItem('bs2_zugaenge') || '[]');
     S.intervalle = iv ? JSON.parse(iv) : {};
     S.srvUrl = localStorage.getItem('bs2_srv_url') || '';
     S.srvKey = localStorage.getItem('bs2_srv_key') || '';
@@ -891,6 +894,7 @@ function centerleiterEmailFor(standort) {
 
 function nav(view, params) {
   var vorher = S.view;
+  if (view !== 'zugaenge') zgSperren(false);
   // Stelle in der Begehung merken, damit es nach dem Mangel-Formular dort weitergeht statt ganz oben
   if (vorher === 'inspection') S.inspScrollY = window.scrollY;
   S.view = view;
@@ -959,6 +963,7 @@ function render() {
     'vorgang-form': vVorgangForm,
     belege: vBelege,
     arbeitszeit: vArbeitszeit,
+    zugaenge: vZugaenge,
     'beleg-form': vBelegForm,
     standort: vStandort
   };
@@ -975,7 +980,7 @@ function render() {
 
 /* ── LEISTE UNTEN ── Welche Seite zu welchem Reiter gehört */
 var TAB_VIEWS = { home: 'home', dashboard: 'home', standort: 'home', tag: 'tag', 'maengel-global': 'maengel', termine: 'tag',
-  mehr: 'mehr', aufgaben: 'mehr', technik: 'mehr', unterweisungen: 'mehr', 'uw-standort': 'mehr', vorschlaege: 'mehr', vorgaenge: 'vorgaenge', 'vorgang-form': 'vorgaenge', belege: 'mehr', arbeitszeit: 'tag',
+  mehr: 'mehr', aufgaben: 'mehr', technik: 'mehr', unterweisungen: 'mehr', 'uw-standort': 'mehr', vorschlaege: 'mehr', vorgaenge: 'vorgaenge', 'vorgang-form': 'vorgaenge', belege: 'mehr', arbeitszeit: 'tag', zugaenge: 'mehr',
   matrix: 'mehr', 'qr-codes': 'mehr', settings: 'mehr', hilfe: 'mehr' };
 
 function tabLeisteHtml(aktiv) {
@@ -1004,6 +1009,7 @@ function vMehr() {
     { action: 'go-termine', icon: 'begehung', titel: 'Terminkalender', sub: 'alle Fristen: Anlagen, Begehungen, Aufgaben' },
     { action: 'go-belege', icon: 'aufgabe', titel: 'Belege', sub: belegeZuPruefen().length ? belegeZuPruefen().length + ' zu prüfen' : 'fotografieren für die Techniker-Abrechnung', ton: belegeZuPruefen().length ? 'warn' : '' },
     { action: 'go-arbeitszeit', icon: 'begehung', titel: 'Arbeitszeit', sub: 'Überstundenkonto ' + azText(azSaldo()) },
+    { action: 'go-zugaenge', icon: 'technik', titel: 'Zugänge', sub: 'Passwörter und Codes, mit Face ID geschützt' },
     { action: 'go-matrix', icon: 'begehung', titel: 'Compliance-Matrix', sub: 'alle Standorte als Tabelle' },
     { action: 'go-qr', icon: 'begehung', titel: 'QR-Codes', sub: 'zum Aushang je Standort' },
     { action: 'go-settings', icon: 'technik', titel: 'Einstellungen', sub: 'Allgemein, Server, Daten' },
@@ -4348,6 +4354,258 @@ function azAktion(a) {
   }
 }
 
+/* ── ZUGÄNGE (Passwörter und Codes) ──
+   Alles liegt in einem einzigen Eintrag (id zg-tresor), verschlüsselt mit einem Zufallsschlüssel (AES-GCM).
+   Dieser Schlüssel ist selbst verschlüsselt: einmal mit dem Hauptpasswort (PBKDF2), je Face-ID-Einrichtung
+   zusätzlich mit dem Geheimnis aus dem Passkey (WebAuthn PRF). Klartext nur im Speicher (zg), nie in S. */
+var ZG_ID = 'zg-tresor', ZG_RUNDEN = 600000, ZG_SPERRE_MS = 120000;
+var zg = { roh: null, liste: null, offen: {}, form: null, einfuegen: false, pwNeu: false, suche: '', meldung: '', faceWartet: null, zuletzt: 0 };
+
+function zgTresor() { return (S.zugaenge || []).filter(function(x) { return x && x.id === ZG_ID; })[0]; }
+function zgZufall(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+function zgB64(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); }
+function zgBytes(s) { var t = atob(s), b = new Uint8Array(t.length); for (var i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; }
+function zgSchluessel(roh) { return crypto.subtle.importKey('raw', roh, 'AES-GCM', false, ['encrypt', 'decrypt']); }
+function zgZu(key, bytes) {
+  var iv = zgZufall(12);
+  return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, bytes).then(function(ct) { return { iv: zgB64(iv), ct: zgB64(ct) }; });
+}
+function zgAuf(key, paket) {
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: zgBytes(paket.iv) }, key, zgBytes(paket.ct)).then(function(k) { return new Uint8Array(k); });
+}
+function zgPwSchluessel(pw, salt, runden) {
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']).then(function(basis) {
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: runden, hash: 'SHA-256' }, basis, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  });
+}
+function zgPwPaket(pw, roh) {
+  var salt = zgZufall(16);
+  return zgPwSchluessel(pw, salt, ZG_RUNDEN).then(function(k) { return zgZu(k, roh); }).then(function(p) { p.salt = zgB64(salt); p.runden = ZG_RUNDEN; return p; });
+}
+function zgSichern(t) {
+  t.geaendert = new Date().toISOString();
+  S.zugaenge = [t].concat((S.zugaenge || []).filter(function(x) { return x && x.id !== ZG_ID; }));
+  save();
+}
+// Verschlüsselt die aktuelle Liste und speichert sie
+function zgListeSpeichern() {
+  var t = zgTresor(), roh = zg.roh, text = new TextEncoder().encode(JSON.stringify(zg.liste));
+  return zgSchluessel(roh).then(function(k) { return zgZu(k, text); }).then(function(p) { t.daten = p; zgSichern(t); });
+}
+function zgOeffnen(roh) {
+  var t = zgTresor();
+  return zgSchluessel(roh).then(function(k) { return zgAuf(k, t.daten); }).then(function(klar) {
+    zg.roh = roh; zg.liste = JSON.parse(new TextDecoder().decode(klar)); zg.zuletzt = Date.now(); zg.meldung = ''; render();
+  });
+}
+function zgSperren(zeichnen) {
+  var war = !!zg.roh;
+  zg.roh = null; zg.liste = null; zg.offen = {}; zg.form = null; zg.pwNeu = false; zg.suche = ''; zg.faceWartet = null; zg.meldung = '';
+  if (war && zeichnen && S.view === 'zugaenge') render();
+}
+document.addEventListener('visibilitychange', function() { if (document.hidden) zgSperren(true); });
+['pointerdown', 'keydown', 'input', 'scroll'].forEach(function(ev) {
+  document.addEventListener(ev, function() { if (zg.roh) zg.zuletzt = Date.now(); }, { passive: true, capture: true });
+});
+setInterval(function() { if (zg.roh && Date.now() - zg.zuletzt > ZG_SPERRE_MS) zgSperren(true); }, 5000);
+function zgMelden(text) { zg.meldung = text; render(); }
+
+/* Face ID: Passkey mit PRF liefert nach der Gesichtserkennung immer dasselbe Geheimnis. */
+function zgFaceMoeglich() { return !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext); }
+function zgFaceAbfragen(ids, salt) {
+  return navigator.credentials.get({ publicKey: {
+    challenge: zgZufall(32), userVerification: 'required', timeout: 60000,
+    allowCredentials: ids.map(function(id) { return { type: 'public-key', id: zgBytes(id) }; }),
+    extensions: { prf: { eval: { first: salt } } }
+  } }).then(function(c) {
+    var p = c.getClientExtensionResults().prf;
+    if (!p || !p.results || !p.results.first) throw new Error('kein-prf');
+    return { id: zgB64(c.rawId), geheim: new Uint8Array(p.results.first) };
+  });
+}
+function zgFaceOeffnen() {
+  var t = zgTresor();
+  zgFaceAbfragen(t.face.map(function(f) { return f.cred; }), zgBytes(t.faceSalt)).then(function(a) {
+    var f = t.face.filter(function(x) { return x.cred === a.id; })[0];
+    return zgSchluessel(a.geheim).then(function(k) { return zgAuf(k, f); }).then(zgOeffnen);
+  }).catch(function() { zgMelden('Face ID hat nicht geklappt. Nimm das Hauptpasswort.'); });
+}
+function zgFaceMerken(cred, geheim) {
+  var t = zgTresor();
+  return zgSchluessel(geheim).then(function(k) { return zgZu(k, zg.roh); }).then(function(p) {
+    p.cred = cred; t.face = (t.face || []).concat([p]); zgSichern(t); zg.faceWartet = null; zgMelden('Face ID ist eingerichtet.');
+  });
+}
+function zgFaceEinrichten() {
+  var t = zgTresor();
+  if (!t.faceSalt) t.faceSalt = zgB64(zgZufall(32));
+  var salt = zgBytes(t.faceSalt);
+  navigator.credentials.create({ publicKey: {
+    challenge: zgZufall(32), rp: { name: 'Brandschutz-App' },
+    user: { id: zgZufall(16), name: 'Zugänge', displayName: 'Zugänge' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+    extensions: { prf: { eval: { first: salt } } }, timeout: 60000
+  } }).then(function(c) {
+    var p = c.getClientExtensionResults().prf, id = zgB64(c.rawId);
+    if (p && p.results && p.results.first) return zgFaceMerken(id, new Uint8Array(p.results.first));
+    if (!p || p.enabled === false) { zgMelden('Dieses Gerät kann Face ID hier leider nicht. Das Hauptpasswort funktioniert weiter.'); return; }
+    // Manche Geräte liefern das Geheimnis erst bei einer zweiten Bestätigung (braucht einen neuen Fingertipp)
+    zg.faceWartet = id; zgMelden('Fast fertig: bitte noch einmal bestätigen.');
+  }).catch(function() { zgMelden('Face ID wurde nicht eingerichtet.'); });
+}
+function zgFaceBestaetigen() {
+  var id = zg.faceWartet;
+  zgFaceAbfragen([id], zgBytes(zgTresor().faceSalt)).then(function(a) { return zgFaceMerken(id, a.geheim); })
+    .catch(function() { zgMelden('Das hat nicht geklappt. Das Hauptpasswort funktioniert weiter.'); });
+}
+
+// Notizen-Text in Einträge zerlegen: Leerzeile trennt, erste Zeile ist der Name
+function zgZerlegen(text) {
+  var bloecke = String(text).replace(/\r/g, '').split(/\n\s*\n/).map(function(b) {
+    return b.split('\n').map(function(z) { return z.replace(/[ ￼]/g, ' ').trim(); }).filter(function(z) { return z && !/^zugangsdaten$/i.test(z); });
+  }).filter(function(b) { return b.length; });
+  var aus = [], vorweg = [];
+  bloecke.forEach(function(b, i) {
+    // Überschrift allein (eine Zeile ohne Zahl) gehört zum nächsten Block
+    if (b.length === 1 && !/\d/.test(b[0]) && i < bloecke.length - 1) { vorweg = vorweg.concat(b); return; }
+    var z = vorweg.concat(b); vorweg = [];
+    if (/^oder$/i.test(z[0]) && aus.length) { aus[aus.length - 1].text += '\n' + z.join('\n'); return; }
+    aus.push({ id: 'z' + zgB64(zgZufall(9)), name: z[0], text: z.slice(1).join('\n') });
+  });
+  return aus;
+}
+
+function zgFeld(id, label, typ, wert) {
+  return '<label style="display:block;margin-bottom:10px;font-size:13px">' + label +
+    '<input type="' + typ + '" id="' + id + '" value="' + escH(wert || '') + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="display:block;width:100%;box-sizing:border-box;padding:10px;font-size:16px;margin-top:4px"></label>';
+}
+function zgKnopf(aktion, text, haupt) {
+  return '<button class="' + (haupt ? 'btn-primary' : 'btn-outline') + '" style="width:100%;margin-bottom:10px" data-action="' + aktion + '">' + text + '</button>';
+}
+function zgKasten(titel, innen) { return '<div class="lb-panel"><h2>' + titel + '</h2><div style="padding:12px">' + innen + '</div></div>'; }
+function zgFilter(wert) {
+  zg.suche = wert;
+  var w = wert.trim().toLowerCase();
+  (zg.liste || []).forEach(function(e) {
+    var el = document.getElementById('zg-' + e.id);
+    if (el) el.style.display = !w || (e.name + '\n' + e.text).toLowerCase().indexOf(w) !== -1 ? '' : 'none';
+  });
+}
+
+function vZugaenge() {
+  var t = zgTresor(), html = '';
+  if (zg.meldung) html += '<div class="lb-panel"><div style="padding:12px">' + escH(zg.meldung) + '</div></div>';
+  if (!window.crypto || !crypto.subtle) {
+    html += zgKasten('Zugänge', 'Dieser Browser kann nicht verschlüsseln.');
+  } else if (!t) {
+    html += zgKasten('Einmal einrichten',
+      '<p style="margin:0 0 12px;font-size:14px">Wähle ein Hauptpasswort (mindestens 8 Zeichen). <b>Schreib es dir auf.</b> Ohne Hauptpasswort und Face ID kann niemand die Einträge wiederherstellen.</p>' +
+      zgFeld('zg-pw1', 'Hauptpasswort', 'password') + zgFeld('zg-pw2', 'Noch einmal', 'password') + zgKnopf('zg-anlegen', 'Einrichten', true));
+  } else if (!zg.roh) {
+    var face = zgFaceMoeglich() && (t.face || []).length;
+    html += zgKasten('🔒 Gesperrt', (face ? zgKnopf('zg-face-auf', 'Mit Face ID öffnen', true) : '') +
+      zgFeld('zg-pw', 'Hauptpasswort', 'password') + zgKnopf('zg-pw-auf', 'Öffnen', !face));
+  } else if (zg.form) {
+    html += zgKasten(zg.form.id ? 'Eintrag ändern' : 'Neuer Eintrag', zgFeld('zg-name', 'Name (z. B. Lieferant oder Tür)', 'text', zg.form.name) +
+      '<label style="display:block;margin-bottom:10px;font-size:13px">Zugangsdaten, je Zeile eine Angabe<textarea id="zg-text" rows="6" autocapitalize="off" autocorrect="off" spellcheck="false" style="display:block;width:100%;box-sizing:border-box;padding:10px;font-size:16px;margin-top:4px">' + escH(zg.form.text) + '</textarea></label>' +
+      zgKnopf('zg-ok', 'Speichern', true) + (zg.form.id ? zgKnopf('zg-loeschen', 'Eintrag löschen') : '') + zgKnopf('zg-zurueck', 'Abbrechen'));
+  } else if (zg.einfuegen) {
+    html += zgKasten('Liste einfügen', '<p style="margin:0 0 10px;font-size:14px">Kopiere deine Notiz und füge sie hier ein. Eine Leerzeile trennt die Einträge, die erste Zeile ist der Name. Danach kannst du jeden Eintrag ändern.</p>' +
+      '<textarea id="zg-liste" rows="12" autocapitalize="off" autocorrect="off" spellcheck="false" style="display:block;width:100%;box-sizing:border-box;padding:10px;font-size:16px;margin-bottom:10px"></textarea>' +
+      zgKnopf('zg-uebernehmen', 'Übernehmen', true) + zgKnopf('zg-zurueck', 'Abbrechen'));
+  } else if (zg.pwNeu) {
+    html += zgKasten('Neues Hauptpasswort', zgFeld('zg-pw1', 'Neues Hauptpasswort', 'password') + zgFeld('zg-pw2', 'Noch einmal', 'password') + zgKnopf('zg-pw-speichern', 'Speichern', true) + zgKnopf('zg-zurueck', 'Abbrechen'));
+  } else {
+    if (zg.faceWartet) html += zgKnopf('zg-face-bestaetigen', 'Face ID bestätigen', true);
+    else if (zgFaceMoeglich() && !(t.face || []).length) html += zgKnopf('zg-face-neu', 'Face ID einrichten', true);
+    html += '<input type="search" placeholder="Suchen, z. B. Würth" value="' + escH(zg.suche) + '" oninput="zgFilter(this.value)" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:11px;font-size:16px;margin-bottom:10px">' +
+      '<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn-outline" style="flex:1" data-action="zg-neu">+ Neu</button><button class="btn-outline" style="flex:1" data-action="zg-einfuegen">Liste einfügen</button></div>';
+    var w = zg.suche.trim().toLowerCase();
+    zg.liste.slice().sort(function(a, b) { return a.name.localeCompare(b.name, 'de'); }).forEach(function(e) {
+      var auf = zg.offen[e.id], passt = !w || (e.name + '\n' + e.text).toLowerCase().indexOf(w) !== -1;
+      html += '<div class="lb-panel" id="zg-' + e.id + '" style="' + (passt ? '' : 'display:none') + '"><h2 data-action="zg-zeigen" data-id="' + e.id + '" style="cursor:pointer;padding-top:14px;padding-bottom:14px;text-transform:none">' + (auf ? '▾ ' : '▸ ') + escH(e.name) + '</h2>';
+      if (auf) html += '<div style="padding:4px 12px 10px">' + e.text.split('\n').map(function(z, i) {
+        return z ? '<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span style="flex:1;min-width:0;word-break:break-all;font-family:ui-monospace,Menlo,monospace;font-size:15px">' + escH(z) + '</span><button class="btn-outline" style="width:auto;flex:none;margin:0;padding:6px 10px;font-size:13px" data-action="zg-kopieren" data-id="' + e.id + '" data-zeile="' + i + '">Kopieren</button></div>' : '';
+      }).join('') + '<button class="btn-outline" style="width:100%;margin-top:10px" data-action="zg-aendern" data-id="' + e.id + '">Ändern</button></div>';
+      html += '</div>';
+    });
+    if (!zg.liste.length) html += '<div class="lb-panel"><div class="lb-leer">Noch keine Einträge. Tippe auf „Liste einfügen“.</div></div>';
+    html += zgKnopf('zg-sperren', '🔒 Jetzt sperren') + ((t.face || []).length && zgFaceMoeglich() ? zgKnopf('zg-face-neu', 'Face ID auf diesem Gerät neu einrichten') : '') + zgKnopf('zg-pw-aendern', 'Hauptpasswort ändern');
+  }
+  return '<div class="header header-dark"><div class="header-center"><div class="header-title-sm">Zugänge</div><div class="header-sub">Verschlüsselt, sperrt sich nach 2 Minuten</div></div></div>' +
+    '<div class="content lb">' + html + '<div style="padding-bottom:calc(24px + var(--safe-bottom))"></div></div>';
+}
+
+function zgAktion(a) {
+  var wert = function(id) { return (document.getElementById(id) || {}).value || ''; };
+  var finde = function() { return (zg.liste || []).filter(function(e) { return e.id === a.id; })[0]; };
+  if (a.action === 'go-zugaenge') { zg.einfuegen = false; nav('zugaenge'); return; }
+  if (a.action === 'zg-anlegen' || a.action === 'zg-pw-speichern') {
+    var p1 = wert('zg-pw1');
+    if (p1.length < 8) { alert('Bitte mindestens 8 Zeichen.'); return; }
+    if (p1 !== wert('zg-pw2')) { alert('Die beiden Eingaben sind nicht gleich.'); return; }
+    if (a.action === 'zg-pw-speichern') {
+      zgPwPaket(p1, zg.roh).then(function(p) { var t = zgTresor(); t.pw = p; zg.pwNeu = false; zgSichern(t); zgMelden('Neues Hauptpasswort gespeichert.'); });
+      return;
+    }
+    if (zgTresor()) { render(); return; }
+    var roh = zgZufall(32);
+    zgPwPaket(p1, roh).then(function(p) {
+      return zgSchluessel(roh).then(function(k) { return zgZu(k, new TextEncoder().encode('[]')); }).then(function(d) {
+        zgSichern({ id: ZG_ID, v: 1, pw: p, face: [], daten: d });
+        return zgOeffnen(roh);
+      });
+    });
+    return;
+  }
+  if (a.action === 'zg-pw-auf') {
+    var t = zgTresor(), pw = wert('zg-pw');
+    if (!pw) return;
+    zgPwSchluessel(pw, zgBytes(t.pw.salt), t.pw.runden).then(function(k) { return zgAuf(k, t.pw); }).then(zgOeffnen)
+      .catch(function() { zgMelden('Das Passwort stimmt nicht.'); });
+    return;
+  }
+  if (a.action === 'zg-face-auf') { zgFaceOeffnen(); return; }
+  if (!zg.roh) { render(); return; }
+  zg.meldung = '';
+  if (a.action === 'zg-face-neu') { zgFaceEinrichten(); return; }
+  if (a.action === 'zg-face-bestaetigen') { zgFaceBestaetigen(); return; }
+  if (a.action === 'zg-sperren') { zgSperren(false); render(); return; }
+  if (a.action === 'zg-zeigen') { zg.offen[a.id] = !zg.offen[a.id]; render(); return; }
+  if (a.action === 'zg-kopieren') {
+    var e = finde(), zeile = e && e.text.split('\n')[+a.zeile];
+    if (zeile && navigator.clipboard) navigator.clipboard.writeText(zeile).then(function() { zgMelden('Kopiert.'); window.scrollTo(0, 0); });
+    return;
+  }
+  if (a.action === 'zg-neu') { zg.form = { id: '', name: '', text: '' }; render(); window.scrollTo(0, 0); return; }
+  if (a.action === 'zg-aendern') { var x = finde(); if (x) { zg.form = { id: x.id, name: x.name, text: x.text }; render(); window.scrollTo(0, 0); } return; }
+  if (a.action === 'zg-einfuegen') { zg.einfuegen = true; render(); window.scrollTo(0, 0); return; }
+  if (a.action === 'zg-pw-aendern') { zg.pwNeu = true; render(); window.scrollTo(0, 0); return; }
+  if (a.action === 'zg-zurueck') { zg.form = null; zg.einfuegen = false; zg.pwNeu = false; render(); return; }
+  if (a.action === 'zg-uebernehmen') {
+    var neu = zgZerlegen(wert('zg-liste'));
+    if (!neu.length) { alert('Bitte zuerst die Liste einfügen.'); return; }
+    zg.liste = zg.liste.concat(neu); zg.einfuegen = false;
+    zgListeSpeichern().then(function() { zgMelden(neu.length + ' Einträge übernommen. Bitte kurz durchsehen und danach die alte Notiz löschen.'); window.scrollTo(0, 0); });
+    return;
+  }
+  if (a.action === 'zg-ok') {
+    var name = wert('zg-name').trim(), text = wert('zg-text').trim(), id = zg.form.id || 'z' + zgB64(zgZufall(9));
+    if (!name) { alert('Bitte einen Namen eintragen.'); return; }
+    zg.liste = zg.liste.filter(function(e) { return e.id !== id; }).concat([{ id: id, name: name, text: text }]);
+    zg.form = null; zg.offen[id] = true;
+    zgListeSpeichern().then(render);
+    return;
+  }
+  if (a.action === 'zg-loeschen') {
+    if (!confirm('„' + zg.form.name + '“ löschen?')) return;
+    var weg = zg.form.id;
+    zg.liste = zg.liste.filter(function(e) { return e.id !== weg; }); zg.form = null;
+    zgListeSpeichern().then(render);
+  }
+}
+
 function vBelege() {
   var nachMonat = {};
   (S.belege || []).forEach(function(b) {
@@ -5029,7 +5287,7 @@ function srvStatusHtml() {
    Weicht der Fingerabdruck beim Speichern ab, gilt der Eintrag als geändert und wird gesendet.
    Bei Konflikten gewinnt die spätere Änderung. Vor dem ersten Abgleich vorhandene Einträge
    haben die Zeit 0, dann bleibt der Stand, der zuerst auf dem Server war. */
-var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege', 'arbeitszeit'];
+var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege', 'arbeitszeit', 'zugaenge'];
 var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand', 'ninoxRuhe'];
 var syncTimer = null, syncBusy = false, syncAgain = false, syncMeta = null;
 
@@ -6078,6 +6336,7 @@ document.addEventListener('click', function(e) {
   if (a.action === 'vg-nf-senden') { vgNachfrageSenden(a.vid); return; }
   if (a.action === 'go-belege') { nav('belege'); return; }
   if (a.action.indexOf('az-') === 0 || a.action === 'go-arbeitszeit') { azAktion(a); return; }
+  if (a.action.indexOf('zg-') === 0 || a.action === 'go-zugaenge') { zgAktion(a); return; }
   if (a.action === 'beleg-neu') { belegNeu(); return; }
   if (a.action === 'abrechnung-erstellen') { abrechnungAnfordern(a.monat); return; }
   if (a.action === 'abrechnung-mail') { abrechnungAnfordern(a.monat, 'abrechnung-mail'); return; }
@@ -7272,7 +7531,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11e';
+var APP_STAND = '2026-12-11f';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
