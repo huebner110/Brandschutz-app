@@ -4527,7 +4527,8 @@ function vZugaenge() {
       html += '<div class="lb-panel" id="zg-' + e.id + '" style="' + (passt ? '' : 'display:none') + '"><h2 data-action="zg-zeigen" data-id="' + e.id + '" style="cursor:pointer;padding-top:14px;padding-bottom:14px;text-transform:none">' + (auf ? '▾ ' : '▸ ') + escH(e.name) + '</h2>';
       if (auf) html += '<div style="padding:4px 12px 10px">' + e.text.split('\n').map(function(z, i) {
         return z ? '<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)"><span style="flex:1;min-width:0;word-break:break-all;font-family:ui-monospace,Menlo,monospace;font-size:15px">' + escH(z) + '</span><button class="btn-outline" style="width:auto;flex:none;margin:0;padding:6px 10px;font-size:13px" data-action="zg-kopieren" data-id="' + e.id + '" data-zeile="' + i + '">Kopieren</button></div>' : '';
-      }).join('') + '<button class="btn-outline" style="width:100%;margin-top:10px" data-action="zg-aendern" data-id="' + e.id + '">Ändern</button></div>';
+      }).join('') + '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn-outline" style="flex:1" data-action="zg-aendern" data-id="' + e.id + '">Ändern</button>' +
+        '<button class="btn-outline" style="flex:1;color:#e0594b;border-color:#e0594b" data-action="zg-loeschen" data-id="' + e.id + '">Löschen</button></div></div>';
       html += '</div>';
     });
     if (!zg.liste.length) html += '<div class="lb-panel"><div class="lb-leer">Noch keine Einträge. Tippe auf „Liste einfügen“.</div></div>';
@@ -4599,8 +4600,9 @@ function zgAktion(a) {
     return;
   }
   if (a.action === 'zg-loeschen') {
-    if (!confirm('„' + zg.form.name + '“ löschen?')) return;
-    var weg = zg.form.id;
+    var weg = a.id || (zg.form && zg.form.id);
+    var eintrag = zg.liste.filter(function(e) { return e.id === weg; })[0];
+    if (!eintrag || !confirm('„' + eintrag.name + '“ wirklich löschen?')) return;
     zg.liste = zg.liste.filter(function(e) { return e.id !== weg; }); zg.form = null;
     zgListeSpeichern().then(render);
   }
@@ -7531,7 +7533,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11f';
+var APP_STAND = '2026-12-11g';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
