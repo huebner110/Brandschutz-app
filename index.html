@@ -3182,16 +3182,15 @@ function vMeinTag() {
   var html = '';
   // Abgehaktes verschwindet aus der Liste (Wunsch Thomas), bleibt aber gespeichert und lässt sich einblenden
   var nErledigt = alle.filter(function(p) { return p.erledigt; }).length;
-  var letzterBereich = '';
+  // Drei Reiter (Wunsch Thomas 11.12.2026): Heute, Unterwegs (Anrufe und Diktate), Begehung. Jeder Punkt eine Zeile.
+  var reiter = S.tagReiter === 'auto' || S.tagReiter === 'beg' ? S.tagReiter : 'heute';
+  var zeilen = { heute: [], auto: [] }, anzahl = { heute: 0, auto: 0 };
   TAG_ARTEN.forEach(function(g) {
     var punkte = alle.filter(function(p) { return g.arten.indexOf(p.art) >= 0 && !p.erledigt; });
     if (!punkte.length) return;
-    if (g.bereich && g.bereich !== letzterBereich) { html += '<div class="tag-bereich">' + TAG_BEREICHE[g.bereich] + '</div>'; letzterBereich = g.bereich; }
-    // Offenes zuerst, Erledigtes darunter
-    punkte = punkte.filter(function(p) { return !p.erledigt; }).concat(punkte.filter(function(p) { return p.erledigt; }));
-    var offen = g.ohneHaken ? 0 : punkte.filter(function(p) { return !p.erledigt; }).length;
-    html += '<div class="lb-panel"><h2>' + g.titel + (g.ohneHaken ? '' : ' <small>' + (offen ? offen + ' offen' : 'alles erledigt') + '</small>') + '</h2><ul class="lb-todo tag-liste">' +
-      punkte.map(function(p) {
+    var ziel = g.bereich === 'auto' ? 'auto' : 'heute';
+    anzahl[ziel] += punkte.length;
+    zeilen[ziel].push(punkte.map(function(p) {
         var nummer = String(p.nummer || '').replace(/[^0-9+]/g, '');
         // Thomas telefoniert über die 3CX-App: Nummer kopieren und dort einfügen
         var rechts = g.art === 'anruf' && nummer.length >= 6 ? '<button class="tag-anruf" data-action="tag-nummer" data-nr="' + nummer + '">Kopieren</button>'
@@ -3214,10 +3213,12 @@ function vMeinTag() {
         // Themen zum Abhaken (Feld teile: [{text, erledigt}], seit 09.11.2026): klappen mit auf, Fortschritt am Titel
         var teile = Array.isArray(p.teile) ? p.teile.filter(function(t) { return t && t.text; }) : [], teileFertig = teile.filter(function(t) { return t.erledigt; }).length;
         var info = TAG_INFO ? (p.info ? String(p.info) : teile.length ? 'Themen zum Abhaken:' : (p.text ? String(p.text) + '\n' : '') + 'Noch keine Info zu diesem Punkt.' + (TAG_AUFTRAG && !g.ohneHaken && !p.erledigt ? ' Mit „Auftrag“ → „Stand aktualisieren“ lasse ich sie von Claude ergänzen.' : '')) : '', infoAuf = info && S.tagInfoOffen === p.id;
+        // Zugeklappt nur der Titel; Text und Knöpfe erst nach dem Antippen. „Kopieren“ bei Anrufen bleibt sichtbar.
+        if (info && !infoAuf && !(g.art === 'anruf' && nummer.length >= 6)) rechts = '';
         return '<li class="' + (p.erledigt ? 'erledigt' : '') + '">' + haken +
           '<span class="t' + (info ? ' tag-info-an" data-action="tag-info" data-tid="' + escH(p.id) : '') + '"><b>' + escH(p.titel) + (p.art === 'hirschgarten' ? ' <span style="display:inline;font-weight:400;color:var(--text-light)">· braucht Mac</span>' : '') + (teile.length ? ' <span style="display:inline;font-weight:400;color:var(--text-light)">(' + teileFertig + ' von ' + teile.length + ')</span>' : '') + (nummer && g.art === 'anruf' ? ' <span style="display:inline;font-weight:400;color:var(--text-light)">' + escH(p.nummer) + '</span>' : '') + '</b>' +
-          (p.text ? '<span>' + escH(p.text) + '</span>' : '') +
-          (info ? '<span class="tag-mehr">' + (infoAuf ? 'Weniger ▴' : 'Mehr ▾') + '</span>' : '') +
+          (p.text && (infoAuf || !info) ? '<span>' + escH(p.text) + '</span>' : '') +
+          (infoAuf ? '<span class="tag-mehr">Weniger ▴</span>' : '') +
           (infoAuf ? '<span class="tag-info">' + tagInfoZeilen(p, info) + (teile.length ? '<span class="tag-teile">' + teile.map(function(t, i) {
             // Jedes Thema kann eine eigene Kurzinfo haben (Feld info, seit 10.11.2026): „Mehr ▾“ klappt sie unter dem Thema auf
             var tAuf = t.info && S.tagTeilInfoOffen === p.id + ':' + i;
@@ -3227,16 +3228,28 @@ function vMeinTag() {
               (TAG_AUFTRAG && !t.erledigt ? '<button type="button" class="tag-teil-mehr" style="padding-left:14px" data-action="tag-teil-ergebnis" data-tid="' + escH(p.id) + '" data-idx="' + i + '">' + (p.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + '</button>' : '') +
               (TAG_VORLESEN ? '<button type="button" class="tag-teil-mehr" style="padding-left:14px" data-action="tag-vorlesen" data-tid="' + escH(p.id) + '" data-idx="' + i + '">' + (S.tagSpricht === p.id + ':' + i ? '■ Stopp' : '🔊 Vorlesen') + '</button>' : '') +
               '</span>' +
-              (tAuf ? '<span class="tag-teil-info">' + String(t.info).split(/\n/).map(escH).join('<br>') + tagDokumenteHtml(p.id, i, t) + '</span>' : '') + '</span>'; }).join('') + '</span>' : '') + (auftragZeile ? '<span class="tag-ergebnis">' + auftragZeile + '</span>' : '') + '</span>' : '') + (info ? '' : auftragZeile) +
+              (tAuf ? '<span class="tag-teil-info">' + String(t.info).split(/\n/).map(escH).join('<br>') + tagDokumenteHtml(p.id, i, t) + '</span>' : '') + '</span>'; }).join('') + '</span>' : '') + (auftragZeile ? '<span class="tag-ergebnis">' + auftragZeile + '</span>' : '') + '</span>' : '') + (infoAuf ? '' : auftragZeile) +
           (p.erledigt && p.erledigtGrund ? '<span class="auftrag">' + escH(p.erledigtGrund) + '</span>' : '') + '</span>' + rechts + '</li>' +
           (TAG_AUFTRAG && S.tagAuftragOffen === p.id ? tagAuftragForm(p) : '') +
           (TAG_NACHFASSMAIL && S.tagNachfassOffen === p.id ? tagNachfassForm(p) : '') +
           (TAG_VERSCHIEBEN && S.tagVerschiebenOffen === p.id ? tagVerschiebenForm(p) : '');
-      }).join('') + '</ul></div>';
+      }).join(''));
   });
-  if (!html) html = '<div class="lb-panel"><div class="lb-leer">' + (nErledigt ? 'Alles erledigt.' : 'Noch nichts da.') + ' Neue Punkte kommen Mo bis Do um 8:05, 12:25 und 15:40, Erledigtes wird zwischendurch abgehakt.</div></div>';
-  html += ninoxTagHtml();
-  html += tagStartHtml() + tagFristenHtml();
+  var aufgaben = function(k, titel, leer) {
+    return anzahl[k] ? '<div class="lb-panel"><h2>' + titel + ' <small>' + anzahl[k] + ' offen</small></h2><ul class="lb-todo tag-liste">' + zeilen[k].join('') + '</ul></div>'
+      : '<div class="lb-panel"><div class="lb-leer">' + leer + '</div></div>';
+  };
+  // Eingeklappter Kasten: nur Überschrift mit Anzahl, Inhalt erst nach dem Antippen
+  var klappe = function(sek, titel, zahl, inhalt) {
+    if (!inhalt) return '';
+    var auf = !!(S.tagSek && S.tagSek[sek]);
+    return '<div class="lb-panel"><h2 data-action="tag-sek" data-sek="' + sek + '" style="cursor:pointer;padding-top:14px;padding-bottom:14px">' + (auf ? '▾ ' : '▸ ') + titel + ' <small>' + zahl + '</small></h2></div>' + (auf ? inhalt : '');
+  };
+  html = aufgaben('heute', 'Heute zu tun', (nErledigt ? 'Alles erledigt.' : 'Noch nichts da.') + ' Neue Punkte kommen Mo bis Do um 8:05, 12:25 und 15:40, Erledigtes wird zwischendurch abgehakt.');
+  var ninox = ninoxTagHtml();
+  html += klappe('ninox', 'Ninox ' + NINOX_TAG_STANDORT, ninoxListe(NINOX_TAG_STANDORT).length + ' offen', ninox);
+  var nFaellig = heuteZuTunListe().filter(function(it) { return it.action !== 'go-tag'; }).length;
+  html += klappe('ueber', 'Überfällig und bald fällig', nFaellig, tagFristenHtml());
   // Wartet auf Antwort (seit 10.11.2026): offene Mail-Vorgänge der Nachfass-Liste, nur zum Ansehen. Antwort da zuerst, dann nach Frist.
   var warten = (S.vorgaenge || []).filter(function(v) { return v && v.id && !v.aktion && (v.art === 'offen' || v.art === 'antwort'); })
     .sort(function(a, b) { return (a.art === 'antwort' ? 0 : 1) - (b.art === 'antwort' ? 0 : 1) || String(a.frist || '9').localeCompare(String(b.frist || '9')); });
@@ -3257,9 +3270,16 @@ function vMeinTag() {
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></button>' +
         '<span class="t"><b>' + escH(p.titel) + '</b><span class="auftrag">' + (uhr ? uhr + ' · ' : '') + escH(p.erledigtGrund || 'von dir abgehakt') + '</span></span></li>';
     }).join('') + '</ul></div>';
-  if (TAG_ZETTEL_KNOPF) html = tagZettelKnopf() + html;
-  html = azKarte() + tagFeierabendHtml() + html;
+  if (TAG_ZETTEL_KNOPF) html += tagZettelKnopf();
+  html = tagFeierabendHtml() + azKarte() + html;
   if (TAG_KALENDER) html = '<div class="tag-raster">' + tagKalender() + '<div>' + html + '</div></div>';
+  if (reiter === 'auto') html = aufgaben('auto', 'Anrufe und Diktate', 'Gerade keine Anrufe oder Diktate.') +
+    '<div style="font-size:12.5px;color:var(--text-light);padding:0 4px">Unterwegs per Siri: „Auftrag: …“</div>';
+  if (reiter === 'beg') html = tagBegehungsplan() + tagStartHtml() + '<button class="btn-outline" style="width:100%" data-action="go-termine">Terminkalender öffnen</button>';
+  var knopfReiter = function(id, text) {
+    return '<button class="' + (reiter === id ? 'btn-primary' : 'btn-outline') + '" style="flex:1;width:auto;margin:0;padding:10px 4px;font-size:14px" data-action="tag-reiter" data-reiter="' + id + '">' + text + '</button>';
+  };
+  html = '<div style="display:flex;gap:6px;margin-bottom:12px">' + knopfReiter('heute', 'Heute') + knopfReiter('auto', '🚗 Unterwegs' + (anzahl.auto ? ' (' + anzahl.auto + ')' : '')) + knopfReiter('beg', 'Begehung') + '</div>' + html;
   return '<div class="header header-dark"><div class="header-center"><div class="header-title-sm">Mein Tag</div>' +
     '<div class="header-sub">' + sub + '</div></div>' +
     '<button class="btn-primary" style="width:auto;padding:8px 14px;font-size:14px" data-action="mangel-schnell">⚠ Mangel melden</button></div>' +
@@ -3580,7 +3600,7 @@ function tagKalender() {
     return '<li class="' + cls + '"><span class="zeit">' + zeit + '</span><span class="t"><b>' + escH(p.titel) + '</b>' +
       (p.ort ? '<span>' + escH(p.ort) + '</span>' : '') + '</span></li>';
   }).join('') : '<li><span class="zeit">–</span><span class="t"><span>Keine dienstlichen Termine eingetragen.</span></span></li>';
-  return '<div class="tag-kal">' + '<div class="lb-panel"><h2>Termine heute <small>' + fmtDate(heute) + '</small></h2><ul class="lb-todo">' + liste + '</ul></div>' + tagBegehungsplan() + '</div>';
+  return '<div class="tag-kal">' + '<div class="lb-panel"><h2>Termine heute <small>' + fmtDate(heute) + '</small></h2><ul class="lb-todo">' + liste + '</ul></div></div>';
 }
 
 /* Nächste Begehungen (11.11.2026): die nächsten drei Begehungs-Termine aus dem Kalender (Server, kalender-live.py, Felder plan/tag/standort).
@@ -6297,6 +6317,7 @@ document.addEventListener('click', function(e) {
     if (psel && pbtn) { psel.value = a.loc; pbtn.click(); }
     return;
   }
+  if (a.action === 'tag-reiter') { S.tagReiter = a.reiter; render(); window.scrollTo(0, 0); return; }
   if (a.action === 'tag-sek') { S.tagSek = S.tagSek || {}; S.tagSek[a.sek] = !S.tagSek[a.sek]; render(); return; }
   if (a.action === 'nx-info') { S.nxInfo = S.nxInfo || {}; S.nxInfo[a.nr] = !S.nxInfo[a.nr]; render(); return; }
   if (a.action === 'nx-ruhe-auf') { S.nxAuf = (S.nxAuf === a.nr && S.nxModus !== 'erl') ? '' : a.nr; S.nxModus = 'ruhe'; render(); return; }
@@ -7536,7 +7557,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11i';
+var APP_STAND = '2026-12-11j';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
