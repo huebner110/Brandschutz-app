@@ -4104,6 +4104,85 @@ function azMonatName(m) {
   return ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][+m.slice(5) - 1] + ' ' + m.slice(0, 4);
 }
 
+// Verlauf als zwei kleine Grafiken: Kontostand (Linie) und Plus/Minus je Monat (Balken), Antippen zeigt die Zahlen
+function azVerlaufDaten() {
+  var summe = {};
+  azTage().forEach(function(e) { var p = azPlus(e); if (p === null) return; var m = e.datum.slice(0, 7); summe[m] = (summe[m] || 0) + p; });
+  var da = Object.keys(summe).sort(), liste = [], stand = azStart();
+  if (!da.length) return liste;
+  var j = +da[0].slice(0, 4), mo = +da[0].slice(5);
+  for (;;) {
+    var m = j + '-' + ('0' + mo).slice(-2);
+    stand += summe[m] || 0;
+    liste.push({ m: m, plus: summe[m] || 0, stand: stand });
+    if (m >= da[da.length - 1]) return liste;
+    if (++mo > 12) { mo = 1; j++; }
+  }
+}
+
+function azGrafik(liste, feld, hoehe, wahl) {
+  var B = 340, L = 30, R = 8, O = 10, U = 20, n = liste.length;
+  var werte = liste.map(function(x) { return x[feld] / 60; });
+  var min = Math.min.apply(null, werte.concat(0)), max = Math.max.apply(null, werte.concat(0));
+  var schritt = [1, 2, 5, 10, 20, 50, 100, 200, 500].filter(function(x) { return (max - min) / x <= 4; })[0] || 1000;
+  min = Math.floor(min / schritt) * schritt; max = Math.ceil(max / schritt) * schritt || schritt;
+  var breit = (B - L - R) / n;
+  var x = function(i) { return L + breit * (i + 0.5); };
+  var y = function(v) { return O + (max - v) / (max - min) * (hoehe - O - U); };
+  var z = function(v) { return Math.round(v * 10) / 10; };
+  var svg = '';
+  for (var v = min; v <= max; v += schritt) {
+    svg += '<line x1="' + L + '" x2="' + (B - R) + '" y1="' + z(y(v)) + '" y2="' + z(y(v)) + '" style="stroke:var(--border)" stroke-width="' + (v === 0 ? 1.5 : 0.7) + '"/>' +
+      '<text x="' + (L - 6) + '" y="' + z(y(v) + 3.5) + '" text-anchor="end" font-size="10" style="fill:var(--text-light)">' + v + '</text>';
+  }
+  var letztesLabel = -99;
+  liste.forEach(function(e, i) {
+    var mon = e.m.slice(5);
+    if ((mon !== '01' && mon !== '07') || x(i) - letztesLabel < 40) return;
+    letztesLabel = x(i);
+    svg += '<text x="' + z(x(i)) + '" y="' + (hoehe - 5) + '" text-anchor="middle" font-size="10" style="fill:var(--text-light)">' + (mon === '01' ? 'Jan ' : 'Jul ') + e.m.slice(2, 4) + '</text>';
+  });
+  if (wahl >= 0) svg += '<rect x="' + z(x(wahl) - breit / 2) + '" y="' + O + '" width="' + z(breit) + '" height="' + (hoehe - O - U) + '" rx="3" style="fill:var(--text-light)" opacity="0.18"/>';
+  if (feld === 'stand') {
+    var punkte = werte.map(function(w, i) { return z(x(i)) + ',' + z(y(w)); }).join(' ');
+    svg += '<polygon points="' + z(x(0)) + ',' + z(y(0)) + ' ' + punkte + ' ' + z(x(n - 1)) + ',' + z(y(0)) + '" style="fill:var(--primary)" opacity="0.14"/>' +
+      '<polyline points="' + punkte + '" fill="none" style="stroke:var(--primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    if (wahl >= 0) svg += '<circle cx="' + z(x(wahl)) + '" cy="' + z(y(werte[wahl])) + '" r="4.5" style="fill:var(--primary);stroke:var(--card,#222)" stroke-width="2"/>';
+  } else {
+    var w2 = Math.max(2, Math.min(18, breit - 3));
+    werte.forEach(function(w, i) {
+      if (!w) return;
+      var h = Math.max(1, Math.abs(y(w) - y(0))), r = Math.min(3, w2 / 2, h), l = z(x(i) - w2 / 2), null0 = z(y(0)), richtung = w > 0 ? -1 : 1;
+      var ende = z(null0 + richtung * h), knick = z(ende - richtung * r);
+      svg += '<path d="M' + l + ' ' + null0 + 'V' + knick + 'Q' + l + ' ' + ende + ' ' + z(l + r) + ' ' + ende + 'H' + z(l + w2 - r) + 'Q' + z(l + w2) + ' ' + ende + ' ' + z(l + w2) + ' ' + knick + 'V' + null0 + 'Z" fill="' + (w > 0 ? '#43a85c' : '#e0594b') + '"/>';
+    });
+  }
+  liste.forEach(function(e, i) {
+    svg += '<rect data-action="az-wahl" data-monat="' + e.m + '" x="' + z(x(i) - breit / 2) + '" y="0" width="' + z(breit) + '" height="' + hoehe + '" fill="transparent" style="cursor:pointer"><title>' + azMonatName(e.m) + ': ' + azText(e[feld]) + '</title></rect>';
+  });
+  return '<svg viewBox="0 0 ' + B + ' ' + hoehe + '" style="display:block;width:100%;height:auto" role="img">' + svg + '</svg>';
+}
+
+function azVerlaufHtml() {
+  var liste = azVerlaufDaten();
+  if (!liste.length) return '';
+  var knopf = '<button class="btn-outline" style="width:100%;margin-bottom:12px" data-action="az-graf">' + (S.azGraf ? 'Verlauf ausblenden ▴' : 'Verlauf anzeigen ▾') + '</button>';
+  if (!S.azGraf) return knopf;
+  var wahl = liste.length - 1;
+  liste.forEach(function(e, i) { if (e.m === S.azWahl) wahl = i; });
+  var g = liste[wahl];
+  var zahl = function(name, wert, farbe) {
+    return '<div style="flex:1"><div style="font-size:12px;color:var(--text-light)">' + name + '</div><div style="font-size:22px;font-weight:700;margin-top:2px' + (farbe ? ';color:' + farbe : '') + '">' + wert + '</div></div>';
+  };
+  var titel = function(t) { return '<div style="font-size:13px;font-weight:600;margin:16px 0 6px">' + t + '</div>'; };
+  var punkt = function(farbe, t) { return '<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + farbe + ';margin:0 5px 0 12px"></span>' + t; };
+  return knopf + '<div class="lb-panel"><h2>Verlauf <small>' + azMonatName(g.m) + '</small></h2><div style="padding:12px">' +
+    '<div style="display:flex;gap:12px">' + zahl('In diesem Monat', azText(g.plus), g.plus > 0 ? '#43a85c' : g.plus < 0 ? '#e0594b' : '') + zahl('Stand am Monatsende', azText(g.stand)) + '</div>' +
+    titel('Dein Stand in Stunden') + azGrafik(liste, 'stand', 150, wahl) +
+    titel('Je Monat <span style="font-weight:400;font-size:12px;color:var(--text-light)">' + punkt('#43a85c', 'dazu') + punkt('#e0594b', 'abgebaut') + '</span>') + azGrafik(liste, 'plus', 130, wahl) +
+    '<div style="font-size:12px;color:var(--text-light);margin-top:8px">Monat antippen für die genauen Zahlen.</div></div></div>';
+}
+
 function vArbeitszeit() {
   var tage = azTage(), monate = {};
   tage.forEach(function(e) { var m = e.datum.slice(0, 7); (monate[m] = monate[m] || []).push(e); });
@@ -4111,6 +4190,7 @@ function vArbeitszeit() {
   html += azFormHtml();
   if (!S.azForm) html += '<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn-primary" style="flex:1" data-action="az-neu">+ Tag eintragen</button>' +
     '<button class="btn-outline" style="flex:1" data-action="az-excel">Excel-Liste</button></div>';
+  html += azVerlaufHtml();
   var jetztMonat = azDatum(new Date()).slice(0, 7);
   var summeVon = function(liste) { return liste.reduce(function(x, e) { return x + (azPlus(e) || 0); }, 0); };
   var tagZeile = function(e) {
@@ -4212,8 +4292,10 @@ function azFormFuer(datum) {
 function azAktion(a) {
   var jetzt = new Date(), heute = azDatum(jetzt);
   var wert = function(id) { return (document.getElementById(id) || {}).value || ''; };
-  if (a.action === 'go-arbeitszeit') { S.azForm = null; S.azListe = false; S.azJahr = null; S.azMonat = null; nav('arbeitszeit'); return; }
+  if (a.action === 'go-arbeitszeit') { S.azForm = null; S.azListe = false; S.azGraf = false; S.azWahl = null; S.azJahr = null; S.azMonat = null; nav('arbeitszeit'); return; }
   if (a.action === 'az-liste') { S.azListe = !S.azListe; render(); return; }
+  if (a.action === 'az-graf') { S.azGraf = !S.azGraf; render(); return; }
+  if (a.action === 'az-wahl') { S.azWahl = a.monat; render(); return; }
   if (a.action === 'az-jahr') { S.azJahr = S.azJahr === a.jahr ? null : a.jahr; S.azMonat = null; render(); return; }
   if (a.action === 'az-monat') { S.azMonat = S.azMonat === a.monat ? null : a.monat; render(); return; }
   if (a.action === 'az-kommen') {
@@ -7190,7 +7272,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11d';
+var APP_STAND = '2026-12-11e';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
