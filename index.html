@@ -4576,7 +4576,8 @@ function zgAktion(a) {
   if (a.action === 'zg-zeigen') { zg.offen[a.id] = !zg.offen[a.id]; render(); return; }
   if (a.action === 'zg-kopieren') {
     var e = finde(), zeile = e && e.text.split('\n')[+a.zeile];
-    if (zeile && navigator.clipboard) navigator.clipboard.writeText(zeile).then(function() { zgMelden('Kopiert.'); window.scrollTo(0, 0); });
+    // Nur den Wert kopieren: „Passwort: abc“ wird zu „abc“
+    if (zeile && navigator.clipboard) navigator.clipboard.writeText(zeile.replace(/^[^:]{1,40}:\s+/, '')).then(function() { zgMelden('Kopiert.'); window.scrollTo(0, 0); });
     return;
   }
   if (a.action === 'zg-neu') { zg.form = { id: '', name: '', text: '' }; render(); window.scrollTo(0, 0); return; }
@@ -7535,7 +7536,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11h';
+var APP_STAND = '2026-12-11i';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
