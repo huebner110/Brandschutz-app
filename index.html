@@ -4513,7 +4513,7 @@ function vZugaenge() {
   } else if (zg.einfuegen) {
     html += zgKasten('Liste einfügen', '<p style="margin:0 0 10px;font-size:14px">Kopiere deine Notiz und füge sie hier ein. Eine Leerzeile trennt die Einträge, die erste Zeile ist der Name. Danach kannst du jeden Eintrag ändern.</p>' +
       '<textarea id="zg-liste" rows="12" autocapitalize="off" autocorrect="off" spellcheck="false" style="display:block;width:100%;box-sizing:border-box;padding:10px;font-size:16px;margin-bottom:10px"></textarea>' +
-      zgKnopf('zg-uebernehmen', 'Übernehmen', true) + zgKnopf('zg-zurueck', 'Abbrechen'));
+      zgKnopf('zg-uebernehmen', 'Dazu übernehmen', true) + (zg.liste.length ? zgKnopf('zg-ersetzen', 'Alles ersetzen (alte Einträge löschen)') : '') + zgKnopf('zg-zurueck', 'Abbrechen'));
   } else if (zg.pwNeu) {
     html += zgKasten('Neues Hauptpasswort', zgFeld('zg-pw1', 'Neues Hauptpasswort', 'password') + zgFeld('zg-pw2', 'Noch einmal', 'password') + zgKnopf('zg-pw-speichern', 'Speichern', true) + zgKnopf('zg-zurueck', 'Abbrechen'));
   } else {
@@ -4584,10 +4584,12 @@ function zgAktion(a) {
   if (a.action === 'zg-einfuegen') { zg.einfuegen = true; render(); window.scrollTo(0, 0); return; }
   if (a.action === 'zg-pw-aendern') { zg.pwNeu = true; render(); window.scrollTo(0, 0); return; }
   if (a.action === 'zg-zurueck') { zg.form = null; zg.einfuegen = false; zg.pwNeu = false; render(); return; }
-  if (a.action === 'zg-uebernehmen') {
+  if (a.action === 'zg-uebernehmen' || a.action === 'zg-ersetzen') {
+    var ersetzen = a.action === 'zg-ersetzen';
     var neu = zgZerlegen(wert('zg-liste'));
     if (!neu.length) { alert('Bitte zuerst die Liste einfügen.'); return; }
-    zg.liste = zg.liste.concat(neu); zg.einfuegen = false;
+    if (ersetzen && !confirm('Alle ' + zg.liste.length + ' alten Einträge löschen und durch ' + neu.length + ' neue ersetzen?')) return;
+    zg.liste = ersetzen ? neu : zg.liste.concat(neu); zg.einfuegen = false;
     zgListeSpeichern().then(function() { zgMelden(neu.length + ' Einträge übernommen. Bitte kurz durchsehen und danach die alte Notiz löschen.'); window.scrollTo(0, 0); });
     return;
   }
@@ -7533,7 +7535,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11g';
+var APP_STAND = '2026-12-11h';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
