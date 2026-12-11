@@ -4111,18 +4111,40 @@ function vArbeitszeit() {
   html += azFormHtml();
   if (!S.azForm) html += '<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn-primary" style="flex:1" data-action="az-neu">+ Tag eintragen</button>' +
     '<button class="btn-outline" style="flex:1" data-action="az-excel">Excel-Liste</button></div>';
-  if (tage.length) html += '<button class="btn-outline" style="width:100%;margin-bottom:12px" data-action="az-liste">' + (S.azListe ? 'Monate ausblenden ▴' : 'Monate anzeigen ▾') + '</button>';
-  if (S.azListe) Object.keys(monate).sort().reverse().forEach(function(m) {
-    var summe = monate[m].reduce(function(x, e) { return x + (azPlus(e) || 0); }, 0);
-    var auf = S.azMonat === m;
-    html += '<div class="lb-panel"><h2 data-action="az-monat" data-monat="' + m + '" style="cursor:pointer;padding-top:14px;padding-bottom:14px">' + (auf ? '▾ ' : '▸ ') + azMonatName(m) + ' <small>' + azText(summe) + '</small></h2>' + (!auf ? '' : '<ul class="lb-todo">' + monate[m].slice().reverse().map(function(e) {
-      var p = azPlus(e);
-      return '<li data-action="az-bearbeiten" data-datum="' + e.datum + '" style="grid-template-columns:minmax(0,1fr) auto"><span class="t"><b>' + AZ_TAGE[azWochentag(e.datum)] + ', ' + fmtDate(e.datum) + '</b><span style="white-space:normal">' +
-        (e.art === 'notiert' ? escH(e.notiz || 'Aus der alten Liste') : (e.art === 'frei' ? 'Frei genommen' : escH(e.kommen) + ' bis ' + (e.gehen ? escH(e.gehen) + ' · ' + azZeit(azGearbeitet(e)) + ' Std' : '…')) +
-        (e.notiz ? ' · ' + escH(e.notiz) : '')) + '</span></span>' +
-        '<b style="margin-left:auto;white-space:nowrap;color:' + (p > 0 ? '#2e7d32' : p < 0 ? '#c62828' : 'inherit') + '">' + (p === null ? 'offen' : azText(p)) + '</b></li>';
-    }).join('') + '</ul>') + '</div>';
-  });
+  var jetztMonat = azDatum(new Date()).slice(0, 7);
+  var summeVon = function(liste) { return liste.reduce(function(x, e) { return x + (azPlus(e) || 0); }, 0); };
+  var tagZeile = function(e) {
+    var p = azPlus(e);
+    return '<li data-action="az-bearbeiten" data-datum="' + e.datum + '" style="grid-template-columns:minmax(0,1fr) auto"><span class="t"><b>' + AZ_TAGE[azWochentag(e.datum)] + ', ' + fmtDate(e.datum) + '</b><span style="white-space:normal">' +
+      (e.art === 'notiert' ? escH(e.notiz || 'Aus der alten Liste') : (e.art === 'frei' ? 'Frei genommen' : escH(e.kommen) + ' bis ' + (e.gehen ? escH(e.gehen) + ' · ' + azZeit(azGearbeitet(e)) + ' Std' : '…')) +
+      (e.notiz ? ' · ' + escH(e.notiz) : '')) + '</span></span>' +
+      '<b style="margin-left:auto;white-space:nowrap;color:' + (p > 0 ? '#2e7d32' : p < 0 ? '#c62828' : 'inherit') + '">' + (p === null ? 'offen' : azText(p)) + '</b></li>';
+  };
+  var tagListe = function(liste) { return '<ul class="lb-todo">' + liste.slice().reverse().map(tagZeile).join('') + '</ul>'; };
+  var kopf = function(aktion, wertName, wert, auf, name, summe) {
+    return '<h2 data-action="' + aktion + '" data-' + wertName + '="' + wert + '" style="cursor:pointer;padding-top:14px;padding-bottom:14px">' + (auf ? '▾ ' : '▸ ') + name + ' <small>' + azText(summe) + '</small></h2>';
+  };
+  // Aktueller Monat immer als Überblick, alles Frühere eingeklappt nach Jahr und Monat
+  var diesen = monate[jetztMonat] || [];
+  html += '<div class="lb-panel"><h2>' + azMonatName(jetztMonat) + ' <small>' + azText(summeVon(diesen)) + '</small></h2>' +
+    (diesen.length ? tagListe(diesen) : '<div class="lb-leer">In diesem Monat noch keine Tage eingetragen.</div>') + '</div>';
+  var andere = Object.keys(monate).filter(function(m) { return m !== jetztMonat; }).sort().reverse();
+  if (andere.length) html += '<button class="btn-outline" style="width:100%;margin-bottom:12px" data-action="az-liste">' + (S.azListe ? 'Frühere Monate ausblenden ▴' : 'Frühere Monate anzeigen ▾') + '</button>';
+  if (S.azListe) {
+    var jahre = andere.map(function(m) { return m.slice(0, 4); }).filter(function(j, i, alle) { return alle.indexOf(j) === i; });
+    jahre.forEach(function(j) {
+      var imJahr = andere.filter(function(m) { return m.slice(0, 4) === j; });
+      var jahrAuf = S.azJahr === j;
+      // Jahressumme zählt auch den aktuellen Monat mit
+      var alleImJahr = tage.filter(function(e) { return e.datum.slice(0, 4) === j; });
+      html += '<div class="lb-panel">' + kopf('az-jahr', 'jahr', j, jahrAuf, 'Jahr ' + j, summeVon(alleImJahr)) + '</div>';
+      if (!jahrAuf) return;
+      html += '<div style="margin-left:14px">' + imJahr.map(function(m) {
+        var auf = S.azMonat === m;
+        return '<div class="lb-panel">' + kopf('az-monat', 'monat', m, auf, azMonatName(m), summeVon(monate[m])) + (auf ? tagListe(monate[m]) : '') + '</div>';
+      }).join('') + '</div>';
+    });
+  }
   if (!tage.length) html += '<div class="lb-panel"><div class="lb-leer">Noch keine Tage eingetragen.</div></div>';
   html += '<button class="btn-outline" style="width:100%" data-action="az-start">Anfangsstand ändern (' + azText(azStart()) + ')</button>';
   return '<div class="header header-dark"><div class="header-center"><div class="header-title-sm">Arbeitszeit</div><div class="header-sub">32 Stunden, Montag bis Donnerstag</div></div></div>' +
@@ -4190,8 +4212,9 @@ function azFormFuer(datum) {
 function azAktion(a) {
   var jetzt = new Date(), heute = azDatum(jetzt);
   var wert = function(id) { return (document.getElementById(id) || {}).value || ''; };
-  if (a.action === 'go-arbeitszeit') { S.azForm = null; S.azListe = false; S.azMonat = null; nav('arbeitszeit'); return; }
+  if (a.action === 'go-arbeitszeit') { S.azForm = null; S.azListe = false; S.azJahr = null; S.azMonat = null; nav('arbeitszeit'); return; }
   if (a.action === 'az-liste') { S.azListe = !S.azListe; render(); return; }
+  if (a.action === 'az-jahr') { S.azJahr = S.azJahr === a.jahr ? null : a.jahr; S.azMonat = null; render(); return; }
   if (a.action === 'az-monat') { S.azMonat = S.azMonat === a.monat ? null : a.monat; render(); return; }
   if (a.action === 'az-kommen') {
     if (!azEintrag('az-' + heute)) azSpeichern({ id: 'az-' + heute, datum: heute, kommen: azUhr(jetzt), gehen: '', pause: AZ_PAUSE, soll: azSollFuer(heute), notiz: '' });
@@ -7167,7 +7190,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11c';
+var APP_STAND = '2026-12-11d';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
