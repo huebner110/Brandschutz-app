@@ -4111,16 +4111,17 @@ function vArbeitszeit() {
   html += azFormHtml();
   if (!S.azForm) html += '<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn-primary" style="flex:1" data-action="az-neu">+ Tag eintragen</button>' +
     '<button class="btn-outline" style="flex:1" data-action="az-excel">Excel-Liste</button></div>';
-  if (tage.length) html += '<button class="btn-outline" style="width:100%;margin-bottom:12px" data-action="az-liste">' + (S.azListe ? 'Tage ausblenden ▴' : 'Alle Tage anzeigen (' + tage.length + ') ▾') + '</button>';
+  if (tage.length) html += '<button class="btn-outline" style="width:100%;margin-bottom:12px" data-action="az-liste">' + (S.azListe ? 'Monate ausblenden ▴' : 'Monate anzeigen ▾') + '</button>';
   if (S.azListe) Object.keys(monate).sort().reverse().forEach(function(m) {
     var summe = monate[m].reduce(function(x, e) { return x + (azPlus(e) || 0); }, 0);
-    html += '<div class="lb-panel"><h2>' + azMonatName(m) + ' <small>' + azText(summe) + '</small></h2><ul class="lb-todo">' + monate[m].slice().reverse().map(function(e) {
+    var auf = S.azMonat === m;
+    html += '<div class="lb-panel"><h2 data-action="az-monat" data-monat="' + m + '" style="cursor:pointer;padding-top:14px;padding-bottom:14px">' + (auf ? '▾ ' : '▸ ') + azMonatName(m) + ' <small>' + azText(summe) + '</small></h2>' + (!auf ? '' : '<ul class="lb-todo">' + monate[m].slice().reverse().map(function(e) {
       var p = azPlus(e);
       return '<li data-action="az-bearbeiten" data-datum="' + e.datum + '" style="grid-template-columns:minmax(0,1fr) auto"><span class="t"><b>' + AZ_TAGE[azWochentag(e.datum)] + ', ' + fmtDate(e.datum) + '</b><span style="white-space:normal">' +
         (e.art === 'notiert' ? escH(e.notiz || 'Aus der alten Liste') : (e.art === 'frei' ? 'Frei genommen' : escH(e.kommen) + ' bis ' + (e.gehen ? escH(e.gehen) + ' · ' + azZeit(azGearbeitet(e)) + ' Std' : '…')) +
         (e.notiz ? ' · ' + escH(e.notiz) : '')) + '</span></span>' +
         '<b style="margin-left:auto;white-space:nowrap;color:' + (p > 0 ? '#2e7d32' : p < 0 ? '#c62828' : 'inherit') + '">' + (p === null ? 'offen' : azText(p)) + '</b></li>';
-    }).join('') + '</ul></div>';
+    }).join('') + '</ul>') + '</div>';
   });
   if (!tage.length) html += '<div class="lb-panel"><div class="lb-leer">Noch keine Tage eingetragen.</div></div>';
   html += '<button class="btn-outline" style="width:100%" data-action="az-start">Anfangsstand ändern (' + azText(azStart()) + ')</button>';
@@ -4189,8 +4190,9 @@ function azFormFuer(datum) {
 function azAktion(a) {
   var jetzt = new Date(), heute = azDatum(jetzt);
   var wert = function(id) { return (document.getElementById(id) || {}).value || ''; };
-  if (a.action === 'go-arbeitszeit') { S.azForm = null; S.azListe = false; nav('arbeitszeit'); return; }
+  if (a.action === 'go-arbeitszeit') { S.azForm = null; S.azListe = false; S.azMonat = null; nav('arbeitszeit'); return; }
   if (a.action === 'az-liste') { S.azListe = !S.azListe; render(); return; }
+  if (a.action === 'az-monat') { S.azMonat = S.azMonat === a.monat ? null : a.monat; render(); return; }
   if (a.action === 'az-kommen') {
     if (!azEintrag('az-' + heute)) azSpeichern({ id: 'az-' + heute, datum: heute, kommen: azUhr(jetzt), gehen: '', pause: AZ_PAUSE, soll: azSollFuer(heute), notiz: '' });
     render(); return;
@@ -7165,7 +7167,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11b';
+var APP_STAND = '2026-12-11c';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
