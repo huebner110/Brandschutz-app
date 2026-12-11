@@ -4005,7 +4005,8 @@ function belegeZuPruefen() {
 
 /* ── ARBEITSZEIT UND ÜBERSTUNDENKONTO ──
    Ein Eintrag je Tag (id az-JJJJ-MM-TT): kommen, gehen, pause und soll in Minuten.
-   art 'frei' = Überstunden abgebaut (ganzer Tag). id az-start = Anfangsstand des Kontos.
+   art 'frei' = Überstunden abgebaut (ganzer Tag). art 'notiert' = nur Plus/Minus in minuten, ohne Uhrzeiten (alte Liste).
+   id az-start = Anfangsstand des Kontos.
    Plus/Minus = gehen - kommen - pause - soll. Mo bis Do 8 Stunden Soll, sonst 0. */
 var AZ_SOLL = 480, AZ_PAUSE = 30;
 var AZ_TAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -4026,10 +4027,11 @@ function azTage() {
 function azGearbeitet(e) {
   var k = azMin(e.kommen), g = azMin(e.gehen);
   if (e.art === 'frei') return 0;
+  if (e.art === 'notiert') return null;
   if (k === null || g === null) return null;
   return Math.max(0, g - k - (+e.pause || 0));
 }
-function azPlus(e) { var a = azGearbeitet(e); return a === null ? null : a - (+e.soll || 0); }
+function azPlus(e) { if (e.art === 'notiert') return +e.minuten || 0; var a = azGearbeitet(e); return a === null ? null : a - (+e.soll || 0); }
 function azStart() { var s = azEintrag('az-start'); return s ? +s.minuten || 0 : 0; }
 function azSaldo() { return azTage().reduce(function(m, e) { return m + (azPlus(e) || 0); }, azStart()); }
 
@@ -4058,10 +4060,10 @@ function azKarte() {
     knopf = '';
   }
   // Vergessene Tage: ohne Ausstempeln zählen sie nicht aufs Konto
-  var offen = azTage().filter(function(x) { return x.datum < heute && x.art !== 'frei' && !x.gehen; });
+  var offen = azTage().filter(function(x) { return x.datum < heute && x.art !== 'frei' && x.art !== 'notiert' && !x.gehen; });
   return '<div class="lb-panel"><h2 data-action="go-arbeitszeit" style="cursor:pointer">Arbeitszeit <small>Konto ' + azText(saldo) + ' Std ›</small></h2>' +
     '<div style="padding:10px 12px"><div style="margin-bottom:' + (knopf ? '8px' : '0') + '">' + mitte + '</div>' + knopf +
-    (e && e.art !== 'frei' ? '<button class="tag-teil-mehr" style="background:none;border:0;color:var(--primary);margin-top:8px;padding-left:0" data-action="az-bearbeiten" data-datum="' + heute + '">Uhrzeit ändern</button>' : '') +
+    (e && e.art !== 'frei' && e.art !== 'notiert' ? '<button class="tag-teil-mehr" style="background:none;border:0;color:var(--primary);margin-top:8px;padding-left:0" data-action="az-bearbeiten" data-datum="' + heute + '">Uhrzeit ändern</button>' : '') +
     (offen.length ? '<button class="tag-teil-mehr" style="background:none;border:0;color:var(--primary);margin-top:8px;padding-left:0;display:block" data-action="az-bearbeiten" data-datum="' + offen[0].datum + '">⚠ Am ' + fmtDate(offen[0].datum) + ' fehlt das Ausstempeln – nachtragen</button>' : '') +
     '</div></div>';
 }
@@ -4074,7 +4076,14 @@ function azFormHtml() {
       '<input type="' + typ + '" id="' + id + '" value="' + escH(String(wert == null ? '' : wert)) + '" style="display:block;width:100%;box-sizing:border-box;padding:8px;font-size:16px;margin-top:3px"></label>';
   };
   var innen;
-  if (f.start) {
+  if (f.notiert) {
+    innen = '<div style="margin-bottom:8px"><b>' + AZ_TAGE[azWochentag(f.datum)] + ', ' + fmtDate(f.datum) + '</b></div>' +
+      '<input type="hidden" id="az-datum" value="' + f.datum + '">' +
+      feld('az-plus-wert', 'Plus/Minus in Stunden:Minuten (z. B. 1:30 oder -2:00)', 'text', (f.minuten < 0 ? '-' : '') + azZeit(f.minuten)) +
+      feld('az-notiz', 'Notiz', 'text', f.notiz) +
+      '<button class="btn-primary" style="width:100%;margin-bottom:8px" data-action="az-notiert-ok">Speichern</button>' +
+      '<button class="btn-outline" style="width:100%" data-action="az-loeschen">Tag löschen</button>';
+  } else if (f.start) {
     var s = azStart();
     innen = '<div style="font-size:13px;margin-bottom:8px">Wie viele Überstunden hattest du, bevor du hier angefangen hast?</div>' +
       feld('az-start-wert', 'Stunden:Minuten (z. B. 12:30, bei Minusstunden -2:00)', 'text', (s < 0 ? '-' : '') + azZeit(s)) +
@@ -4106,9 +4115,9 @@ function vArbeitszeit() {
     var summe = monate[m].reduce(function(x, e) { return x + (azPlus(e) || 0); }, 0);
     html += '<div class="lb-panel"><h2>' + azMonatName(m) + ' <small>' + azText(summe) + '</small></h2><ul class="lb-todo">' + monate[m].slice().reverse().map(function(e) {
       var p = azPlus(e);
-      return '<li data-action="az-bearbeiten" data-datum="' + e.datum + '" style="cursor:pointer"><span class="t"><b>' + AZ_TAGE[azWochentag(e.datum)] + ', ' + fmtDate(e.datum) + '</b><span>' +
-        (e.art === 'frei' ? 'Frei genommen' : escH(e.kommen) + ' bis ' + (e.gehen ? escH(e.gehen) + ' · ' + azZeit(azGearbeitet(e)) + ' Std' : '…')) +
-        (e.notiz ? ' · ' + escH(e.notiz) : '') + '</span></span>' +
+      return '<li data-action="az-bearbeiten" data-datum="' + e.datum + '" style="grid-template-columns:minmax(0,1fr) auto"><span class="t"><b>' + AZ_TAGE[azWochentag(e.datum)] + ', ' + fmtDate(e.datum) + '</b><span style="white-space:normal">' +
+        (e.art === 'notiert' ? escH(e.notiz || 'Aus der alten Liste') : (e.art === 'frei' ? 'Frei genommen' : escH(e.kommen) + ' bis ' + (e.gehen ? escH(e.gehen) + ' · ' + azZeit(azGearbeitet(e)) + ' Std' : '…')) +
+        (e.notiz ? ' · ' + escH(e.notiz) : '')) + '</span></span>' +
         '<b style="margin-left:auto;white-space:nowrap;color:' + (p > 0 ? '#2e7d32' : p < 0 ? '#c62828' : 'inherit') + '">' + (p === null ? 'offen' : azText(p)) + '</b></li>';
     }).join('') + '</ul></div>';
   });
@@ -4129,12 +4138,18 @@ function azExcelDaten() {
     if (p === null) return;
     konto += p;
     var m = e.datum.slice(0, 7), x = monate[m] || (monate[m] = { n: 0, ist: 0, soll: 0, plus: 0 });
+    x.plus += p; x.konto = konto;
+    if (e.art === 'notiert') {
+      x.n++;
+      tage.push([fmtDate(e.datum), AZ_TAGE[azWochentag(e.datum)], '', '', '', '', '', std(p), azText(p), std(konto), e.notiz || '']);
+      return;
+    }
     if (e.art !== 'frei') x.n++;
-    x.ist += azGearbeitet(e); x.soll += +e.soll || 0; x.plus += p; x.konto = konto;
+    x.ist += azGearbeitet(e); x.soll += +e.soll || 0;
     tage.push([fmtDate(e.datum), AZ_TAGE[azWochentag(e.datum)], e.art === 'frei' ? 'frei' : e.kommen, e.art === 'frei' ? '' : e.gehen, e.art === 'frei' ? '' : +e.pause || 0,
       std(azGearbeitet(e)), std(+e.soll || 0), std(p), azText(p), std(konto), e.notiz || '']);
   });
-  var ueber = [['Monat', 'Arbeitstage', 'Gearbeitet (Std)', 'Soll (Std)', 'Plus/Minus (Std)', 'Kontostand am Monatsende (Std)']];
+  var ueber = [['Monat', 'Tage', 'Gearbeitet (Std)', 'Soll (Std)', 'Plus/Minus (Std)', 'Kontostand am Monatsende (Std)']];
   Object.keys(monate).sort().forEach(function(m) {
     var x = monate[m];
     ueber.push([azMonatName(m), x.n, std(x.ist), std(x.soll), std(x.plus), std(x.konto)]);
@@ -4166,6 +4181,7 @@ function azExcel() {
 
 function azFormFuer(datum) {
   var e = azEintrag('az-' + datum) || {};
+  if (e.art === 'notiert') return { datum: datum, notiert: true, minuten: +e.minuten || 0, notiz: e.notiz || '' };
   return { datum: datum, kommen: e.kommen || '08:30', gehen: e.gehen || (e.kommen && datum === azDatum(new Date()) ? '' : '17:00'), pause: e.pause == null ? AZ_PAUSE : e.pause, notiz: e.notiz || '' };
 }
 
@@ -4196,6 +4212,13 @@ function azAktion(a) {
   }
   var datum = wert('az-datum');
   if (!datum) { alert('Bitte den Tag wählen.'); return; }
+  if (a.action === 'az-notiert-ok') {
+    var w = /^\s*([+\-−])?\s*(\d{1,3}):([0-5]\d)\s*$/.exec(wert('az-plus-wert'));
+    if (!w) { alert('Bitte so eingeben: 1:30'); return; }
+    var wmin = +w[2] * 60 + +w[3];
+    azSpeichern({ id: 'az-' + datum, datum: datum, art: 'notiert', minuten: w[1] && w[1] !== '+' ? -wmin : wmin, notiz: wert('az-notiz').trim() });
+    S.azForm = null; render(); return;
+  }
   if (a.action === 'az-ok') {
     var von = wert('az-von'), bis = wert('az-bis');
     if (!von) { alert('Bitte eintragen, wann du gekommen bist.'); return; }
@@ -7140,7 +7163,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-10b';
+var APP_STAND = '2026-12-11a';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
