@@ -2051,6 +2051,8 @@ function vSchnellmangelErgebnis() {
         '<div style="font-size:11px;color:var(--text-light)">Das PDF wird erstellt und im Teilen-Menü angehängt. Dort „Mail“ wählen und den Empfänger eintragen. Der Betreff liegt dann in der Zwischenablage: in der Mail auf „Betreff“ tippen und „Einsetzen“ wählen.</div>' +
         '<button class="btn-outline" data-action="export-schnellmangel">' + (m.bedenken ? 'Bedenkenanzeige drucken / als PDF sichern' : 'Drucken / als PDF sichern') + '</button>' +
         '<a href="' + mailtoHref + '" style="text-decoration:none"><button class="btn-outline" style="width:100%">Mail ohne Anhang</button></a>') +
+    (insp.unterschrift ? '<div class="card" style="padding:10px"><div class="form-label" style="margin-bottom:6px">Unterschrift im PDF</div><img src="' + insp.unterschrift + '" style="max-width:100%;background:#fff;border-radius:8px;border:0.5px solid var(--border)"></div>' : '') +
+    '<button class="btn-outline" data-action="go-unterschrift-sm">' + (insp.unterschrift ? 'Neu unterschreiben' : (S.abrUnterschrift ? 'Unterschrift für dieses PDF (sonst die aus den Einstellungen)' : 'Unterschrift hinzufügen')) + '</button>' +
     '<button class="btn-outline" data-action="edit-schnellmangel">Angaben bearbeiten</button>' +
     '<button class="btn-outline" data-action="go-home">Fertig</button>' +
     '<button class="btn-danger" data-action="del-insp" data-id="' + insp.id + '" style="margin-top:14px">Meldung löschen</button>' +
@@ -7178,14 +7180,16 @@ document.addEventListener('click', function(e) {
 
   if (a.action === 'go-unterschrift') { S.unterschriftZiel = ''; nav('unterschrift'); return; }
   if (a.action === 'go-unterschrift-abr') { S.unterschriftZiel = 'abrechnung'; nav('unterschrift'); return; }
-  if (a.action === 'cancel-unterschrift') { var zAbr = S.unterschriftZiel === 'abrechnung'; S.unterschriftZiel = ''; nav(zAbr ? 'settings' : 'summary'); return; }
+  if (a.action === 'go-unterschrift-sm') { S.unterschriftZiel = 'schnellmangel'; nav('unterschrift'); return; }
+  if (a.action === 'cancel-unterschrift') { var zAbr = S.unterschriftZiel === 'abrechnung', zSm = S.unterschriftZiel === 'schnellmangel'; S.unterschriftZiel = ''; nav(zAbr ? 'settings' : (zSm ? 'schnellmangel-ergebnis' : 'summary')); return; }
   if (a.action === 'save-unterschrift') {
     var canvas = document.getElementById('sig-canvas');
     if (canvas && S.unterschriftZiel === 'abrechnung') {
       S.abrUnterschrift = canvas.toDataURL('image/png'); S.unterschriftZiel = ''; save(); nav('settings'); return;
     }
+    var zSm2 = S.unterschriftZiel === 'schnellmangel'; S.unterschriftZiel = '';
     if (canvas) { S.currentInspection.unterschrift = canvas.toDataURL('image/png'); saveInsp(); backupBegehungen(); }
-    nav('summary'); return;
+    nav(zSm2 ? 'schnellmangel-ergebnis' : 'summary'); return;
   }
 
   if (a.action === 'save-settings') {
@@ -8198,7 +8202,7 @@ function schnellmangelDokument() {
     '.photos{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;page-break-inside:avoid;break-inside:avoid;}' +
     '.photos img{width:100px;height:75px;object-fit:cover;border-radius:4px;border:0.5px solid #D5DBDB;page-break-inside:avoid;break-inside:avoid;}' +
     '.pdf-footer{font-size:7pt;color:#717D7E;text-align:center;padding:8px 0 0;border-top:0.5px solid #D5DBDB;}' +
-    '.pdf-page-table{width:100%;border-collapse:collapse;}.pdf-page-table>tbody>tr>td,.pdf-page-table>tfoot>tr>td{padding:0;border:none;}' +
+    '.pdf-page-table{width:100%;height:262mm;border-collapse:collapse;}.pdf-page-table>tbody>tr{height:100%;}.pdf-page-table>tbody>tr>td{vertical-align:top;}.pdf-page-table>tbody>tr>td,.pdf-page-table>tfoot>tr>td{padding:0;border:none;}' +
     '.bedenken-box{border:2px solid #C0392B;border-radius:6px;padding:12px 14px;margin-bottom:10px;background:#FDEDEC;}' +
     '.bedenken-title{font-size:11pt;font-weight:700;color:#C0392B;margin-bottom:6px;}' +
     '.bedenken-text{font-size:9pt;line-height:1.6;}';
@@ -8238,8 +8242,8 @@ function schnellmangelDokument() {
       fotosEx + '</div></div>' +
       '<p style="font-size:9pt;line-height:1.7;margin-top:16px">Als Brandschutzbeauftragter habe ich meine Hinweispflicht mit dieser Anzeige erfüllt. Die Verantwortung für die Beseitigung des genannten Mangels und die daraus resultierende Haftung liegt beim Betreiber. Ich weise ausdrücklich darauf hin, dass bei Nichtbehebung des aufgeführten Mangels die Betriebserlaubnis gefährdet sein kann und behördliche Maßnahmen eingeleitet werden könnten.</p>' +
       '<p style="font-size:9pt;margin-top:10px">Bitte bestätige den Erhalt dieser Bedenkenanzeige schriftlich. Den Zeitplan zur Mängelbeseitigung meldet die Technik zurück.</p>' +
-      '<div style="display:flex;justify-content:space-between;margin-top:20px">' +
-      '<div style="width:220px;text-align:center"><div style="border-top:1px solid #1a1a1a;margin-bottom:4px"></div><div style="font-size:7.5pt;color:#717D7E">' + insp.begeher + ', Brandschutzbeauftragter &middot; ' + fmtDate(insp.datum) + '</div></div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:20px">' +
+      '<div style="width:220px;text-align:center">' + ((insp.unterschrift || S.abrUnterschrift) ? '<img src="' + (insp.unterschrift || S.abrUnterschrift) + '" style="height:52px;display:block;margin:0 auto 2px">' : '') + '<div style="border-top:1px solid #1a1a1a;margin-bottom:4px"></div><div style="font-size:7.5pt;color:#717D7E">' + insp.begeher + ', Brandschutzbeauftragter &middot; ' + fmtDate(insp.datum) + '</div></div>' +
       '<div style="width:220px;text-align:center"><div style="border-top:1px solid #1a1a1a;margin-bottom:4px"></div><div style="font-size:7.5pt;color:#717D7E">Geschäftsführung &middot; Datum / Unterschrift</div></div>' +
       '</div>';
   } else {
