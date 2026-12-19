@@ -3237,7 +3237,7 @@ function vMeinTag() {
         if (TAG_AUFTRAG && !g.ohneHaken && !p.erledigt) rechts = '<span class="tag-rechts" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + rechts.replace(/^<span class="tag-rechts">|<\/span>$/g, '') +
           (verschiebbar ? '<button class="tag-auftrag-knopf" data-action="tag-verschieben" data-tid="' + escH(p.id) + '">↷ Verschieben</button>'
             : '<button class="tag-auftrag-knopf" data-action="tag-auftrag" data-tid="' + escH(p.id) + '">' + (g.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + '</button>') +
-          ((g.art === 'anruf' || tagStrichZeilen(p).length) && TAG_NACHFASSMAIL ? '<button class="tag-auftrag-knopf" data-action="tag-nachfass" data-tid="' + escH(p.id) + '">✉ Nachfassmail</button>' : '') + '</span>';
+          ((g.art === 'anruf' || tagStrichZeilen(p).length) && TAG_NACHFASSMAIL ? '<button class="tag-auftrag-knopf" data-action="tag-nachfass" data-tid="' + escH(p.id) + '">✉ Nachfassmail' + (tagStrichZeilen(p).length ? ' (' + tagStrichZeilen(p).filter(function(x) { return tagStrichAn(p, x.idx); }).length + ' Punkte)' : '') + '</button>' : '') + '</span>';
         var auftragZeile = !TAG_AUFTRAG || !p.auftrag ? '' : '<span class="auftrag">' + (p.verschiebenAuf ? 'Verschieben auf ' + fmtDate(p.verschiebenAuf) : (p.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + ': ' + escH(p.auftrag)) + ' · ' +
           (p.auftragStatus === 'erledigt' ? 'erledigt' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
             : p.auftragStatus === 'rueckfrage' ? 'Rückfrage' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
@@ -3477,10 +3477,14 @@ function tagStrichZeilen(p) {
 }
 function tagStrichAn(p, idx) { return (S.tagStrich || {})[p.id + ':' + idx] !== false; }
 function tagInfoZeilen(p, info) {
+  var erste = true;
   return info.split(/\n/).map(function(z, i) {
     if (!(TAG_NACHFASSMAIL && !p.erledigt && p.info && /^\s*-\s+\S/.test(z))) return escH(z);
-    return '<label style="display:flex;gap:8px;align-items:flex-start;padding:3px 0"><input type="checkbox" data-action="tag-strich" data-tid="' + escH(p.id) + '" data-idx="' + i + '"' + (tagStrichAn(p, i) ? ' checked' : '') + ' style="margin-top:4px"><span>' + escH(z.replace(/^\s*-\s+/, '')) + '</span></label>';
-  }).join('<br>').replace(/<\/label><br>/g, '</label>');
+    // Auswahl für die Sammelmail, nicht „erledigt“: eigene Überschrift, orange Quadrate (19.12.2026)
+    var kopf = erste ? '<span style="display:block;font-size:12px;font-weight:700;color:var(--primary);margin:6px 0 2px">Für die Sammelmail auswählen:</span>' : '';
+    erste = false;
+    return kopf + '<label style="display:flex;gap:8px;align-items:flex-start;padding:3px 0"><input type="checkbox" data-action="tag-strich" data-tid="' + escH(p.id) + '" data-idx="' + i + '"' + (tagStrichAn(p, i) ? ' checked' : '') + ' style="margin-top:4px;accent-color:#E8890C;width:18px;height:18px;border-radius:3px;flex:0 0 18px"><span>' + escH(z.replace(/^\s*-\s+/, '')) + '</span></label>';
+  }).join('<br>').replace(/<\/label><br>/g, '</label>').replace(/<\/span><br>/g, '</span>');
 }
 function tagNachfassKurz(t, n) { t = String(t || '').replace(/\\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).replace(/\\s+\\S*$/, '') + ' …' : t; }
 function tagNachfassKandidaten(p) {
@@ -6449,7 +6453,7 @@ document.addEventListener('click', function(e) {
   if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; S.tagAuftragOffen = null; render(); return; }
   if (a.action === 'tag-nachfass-abbrechen') { S.tagNachfassOffen = null; S.tagNachfassWahl = null; S.tagNachfassText = ''; render(); return; }
   if (a.action === 'tag-nachfass-senden') { tagNachfassSenden(a.tid); return; }
-  if (a.action === 'tag-strich') { (S.tagStrich = S.tagStrich || {})[a.tid + ':' + a.idx] = !((S.tagStrich || {})[a.tid + ':' + a.idx] !== false); return; }
+  if (a.action === 'tag-strich') { (S.tagStrich = S.tagStrich || {})[a.tid + ':' + a.idx] = !((S.tagStrich || {})[a.tid + ':' + a.idx] !== false); render(); return; }
   if (a.action === 'tag-nachfass-wahl') { (S.tagNachfassWahl = S.tagNachfassWahl || {})[a.key] = !S.tagNachfassWahl[a.key]; return; }
   if (a.action === 'tag-auftrag') { S.tagAuftragOffen = S.tagAuftragOffen === a.tid ? null : a.tid; S.tagNachfassOffen = null; S.tagAuftragText = ''; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) t.focus(); }, 50); return; }
@@ -7615,7 +7619,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-19b';
+var APP_STAND = '2026-12-19c';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
