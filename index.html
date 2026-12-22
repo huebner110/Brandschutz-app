@@ -3496,7 +3496,8 @@ function tagNachfassKandidaten(p) {
     var seine = trifft(z) || (pe.haustechnik && pe.standorte.indexOf(it.insp.standort) >= 0 && mangelFallPruefen(it).fall === 'A');
     if (!seine) return;
     var gs = mangelGesendet(m);
-    liste.push({ key: 'm:' + it.insp.id + ':' + m.id, art: 'Mangel', ort: it.insp.standort,
+    liste.push({ key: 'm:' + it.insp.id + ':' + m.id, art: 'Mangel', ort: it.insp.standort, kurz: tagNachfassKurz(mangelTitel(m), 80),
+      detail: [ohneVerlauf(m.beschreibung) || mangelTitel(m), 'Zuständig: ' + mangelZustaendig(m), m.frist ? 'Frist: ' + fmtDate(m.frist) : '', gs && gs.gesendet ? 'Gemeldet am ' + fmtDate(gs.gesendet) : ''].filter(Boolean),
       text: it.insp.standort + ': ' + tagNachfassKurz(mangelTitel(m), 120) + (m.frist ? ' (Frist ' + fmtDate(m.frist) + ')' : '') + (gs && gs.gesendet ? ' (am ' + fmtDate(gs.gesendet) + ' gemeldet)' : '') });
   });
   liste.sort(function(a, b) { return String(a.ort).localeCompare(String(b.ort)); });
@@ -3504,13 +3505,13 @@ function tagNachfassKandidaten(p) {
   (S.vorgaenge || []).forEach(function(v) {
     if (!v || !v.id || v.aktion) return;
     if (!(ids.indexOf(v.id) >= 0 || (eigen && String(v.an || '').toLowerCase().indexOf(eigen) >= 0 && (v.art === 'offen' || v.art === 'antwort')))) return;
-    liste.push({ key: 'v:' + v.id, art: 'Mail', ort: '', text: 'Offener Mail-Vorgang „' + String(v.betreff || '').slice(0, 90) + '“' + (v.gesendet ? ' (gesendet ' + fmtDate(v.gesendet) + ')' : '') + (v.frist ? ', Frist ' + fmtDate(v.frist) : '') });
+    liste.push({ key: 'v:' + v.id, art: 'Mail', ort: '', kurz: 'Offener Mail-Vorgang: ' + String(v.betreff || '').slice(0, 70), detail: [String(v.betreff || ''), v.an ? 'An: ' + v.an : '', v.gesendet ? 'Gesendet ' + fmtDate(v.gesendet) : '', v.frist ? 'Frist: ' + fmtDate(v.frist) : ''].filter(Boolean), text: 'Offener Mail-Vorgang „' + String(v.betreff || '').slice(0, 90) + '“' + (v.gesendet ? ' (gesendet ' + fmtDate(v.gesendet) + ')' : '') + (v.frist ? ', Frist ' + fmtDate(v.frist) : '') });
   });
   if (suche.length) {
     var nx = S.ninoxStand && S.ninoxStand.standorte || {};
     Object.keys(nx).forEach(function(loc) { (nx[loc] || []).forEach(function(e) {
       if (!e || !e.nr || ninoxErledigtAm(e) || !trifft((e.text || '') + ' ' + (e.von || ''))) return;
-      liste.push({ key: 'n:' + e.nr, art: 'Ninox', ort: loc, text: loc + ' (Ninox ' + e.nr + '): ' + String(e.text || '').slice(0, 110) });
+      liste.push({ key: 'n:' + e.nr, art: 'Ninox', ort: loc, kurz: 'Ninox ' + e.nr + ': ' + String(e.text || '').slice(0, 70), detail: [String(e.text || ''), e.von ? 'Von: ' + e.von : ''].filter(Boolean), text: loc + ' (Ninox ' + e.nr + '): ' + String(e.text || '').slice(0, 110) });
     }); });
   }
   return liste;
@@ -3518,9 +3519,19 @@ function tagNachfassKandidaten(p) {
 function tagNachfassForm(p) {
   var k = tagNachfassKandidaten(p), pe = tagNachfassPerson(p);
   if (!S.tagNachfassWahl) S.tagNachfassWahl = k.reduce(function(o, x) { o[x.key] = true; return o; }, {});
-  var zeilen = k.length ? k.map(function(x) {
-    return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;font-size:14px"><input type="checkbox" data-action="tag-nachfass-wahl" data-key="' + escH(x.key) + '"' + (S.tagNachfassWahl[x.key] ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + escH(x.art) + '</b> ' + escH(x.text) + '</span></label>';
-  }).join('') : '<div style="font-size:14px;color:var(--text-light);padding:4px 0">Keine offenen Mängel oder Vorgänge zu dieser Person gefunden. Du kannst unten trotzdem einen Text eintragen.</div>';
+  var zeilen = '';
+  if (k.length) {
+    var gr = {}, orte = [];
+    k.forEach(function(x) { var o = x.ort || 'Sonstiges'; if (!gr[o]) { gr[o] = []; orte.push(o); } gr[o].push(x); });
+    zeilen = orte.map(function(o) {
+      return '<div style="font-size:12px;font-weight:700;color:var(--primary);margin:10px 0 2px;text-transform:uppercase">' + escH(o) + ' (' + gr[o].length + ')</div>' + gr[o].map(function(x) {
+        return '<div style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:14px;border-top:1px solid var(--border)"><input type="checkbox" data-action="tag-nachfass-wahl" data-key="' + escH(x.key) + '"' + (S.tagNachfassWahl[x.key] ? ' checked' : '') + ' style="margin-top:3px;accent-color:#E8890C;width:18px;height:18px;flex:0 0 18px">' +
+          '<details style="flex:1;min-width:0"><summary style="cursor:pointer"><b>' + escH(x.art) + '</b> ' + escH(x.kurz || x.text) + '</summary>' +
+          '<div style="font-size:13px;color:var(--text-light);padding:4px 0 2px">' + (x.detail || [x.text]).map(function(d) { return '<div>' + escH(d) + '</div>'; }).join('') + '</div></details></div>';
+      }).join('');
+    }).join('') + '<div style="font-size:13px;margin-top:8px"><b>' + k.filter(function(x) { return S.tagNachfassWahl[x.key]; }).length + ' von ' + k.length + '</b> Punkten kommen in die Mail. Tippe auf einen Punkt, um mehr zu sehen.</div>';
+  }
+  if (!k.length) zeilen = '<div style="font-size:14px;color:var(--text-light);padding:4px 0">Keine offenen Mängel oder Vorgänge zu dieser Person gefunden. Du kannst unten trotzdem einen Text eintragen.</div>';
   return '<li class="tag-auftrag-form"><div style="font-weight:700;margin-bottom:4px">Nachfassmail an ' + escH(pe.name || p.titel) + (pe.mail ? '' : ' <span style="font-weight:400;color:var(--text-light)">(keine E-Mail im Kontakt, Claude sucht sie)</span>') + '</div>' +
     '<div style="font-size:13px;color:var(--text-light);margin-bottom:4px">Alles Angehakte kommt in eine Mail.' + (tagStrichZeilen(p).length ? ' Dazu die ' + tagStrichZeilen(p).filter(function(s) { return tagStrichAn(p, s.idx); }).length + ' angehakten Punkte aus dem Stand.' : '') + '</div>' + zeilen +
     '<textarea id="tag-nachfass-text" placeholder="Was soll noch drinstehen? (freiwillig)">' + escH(S.tagNachfassText || '') + '</textarea>' +
@@ -3537,7 +3548,7 @@ function tagNachfassSenden(tid) {
   if (!gewaehlt.length && !zusatz && !striche.length) { alert('Bitte mindestens einen Punkt anhaken oder einen Text eintragen.'); return; }
   var kopf = 'SAMMEL-NACHFASSMAIL: Eine einzige Nachfass-Mail als Entwurf an ' + pe.name + (pe.firma ? ' (' + pe.firma + ')' : '') + (pe.mail ? ', ' + pe.mail : '') +
     ' zu diesen offenen Punkten (nach Standort geordnet, je Punkt Stand und Bitte um Rückmeldung mit Datum):';
-  var text = kopf + striche.map(function(s) { return '\n- ' + s.text; }).join('') + gewaehlt.map(function(x) { return '\n- ' + x.text; }).join('') + (zusatz ? '\nZusatz von Thomas: ' + zusatz : '');
+  var text = kopf + striche.map(function(s) { return '\n- ' + s.text; }).join('') + gewaehlt.map(function(x) { return '\n- ' + x.text; }).join('') + (zusatz ? '\nEinleitung von Thomas (als ersten Absatz der Mail übernehmen, nur leicht umformuliert): ' + zusatz : '');
   p.auftrag = text.slice(0, 3000);
   p.auftragAm = new Date().toISOString();
   p.auftragStatus = ''; p.auftragErgebnis = '';
@@ -6450,7 +6461,7 @@ document.addEventListener('click', function(e) {
     S.tagAuftragOffen = a.tid; S.tagAuftragText = (tp.art === 'anruf' ? 'Ergebnis zu „' : 'Auftrag zu „') + tt.text + '“: '; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 50); return;
   }
-  if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; S.tagAuftragOffen = null; render(); return; }
+  if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; (function() { var pp = (S.tagespunkte || []).filter(function(x) { return x && x.id === a.tid; })[0]; if (pp && S.tagNachfassOffen && tagNachfassPerson(pp).nach === 'hessler') S.tagNachfassText = 'Da du seit dem Meeting die Center übernommen hast, gebe ich dir hiermit nochmal alle Dinge, die noch nicht erledigt sind oder zu denen es noch keine Rückmeldung gab.'; })(); S.tagAuftragOffen = null; render(); return; }
   if (a.action === 'tag-nachfass-abbrechen') { S.tagNachfassOffen = null; S.tagNachfassWahl = null; S.tagNachfassText = ''; render(); return; }
   if (a.action === 'tag-nachfass-senden') { tagNachfassSenden(a.tid); return; }
   if (a.action === 'tag-strich') { (S.tagStrich = S.tagStrich || {})[a.tid + ':' + a.idx] = !((S.tagStrich || {})[a.tid + ':' + a.idx] !== false); render(); return; }
@@ -7619,7 +7630,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-21a';
+var APP_STAND = '2026-12-22a';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
