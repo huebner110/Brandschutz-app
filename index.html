@@ -6461,7 +6461,7 @@ document.addEventListener('click', function(e) {
     S.tagAuftragOffen = a.tid; S.tagAuftragText = (tp.art === 'anruf' ? 'Ergebnis zu „' : 'Auftrag zu „') + tt.text + '“: '; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 50); return;
   }
-  if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; (function() { var pp = (S.tagespunkte || []).filter(function(x) { return x && x.id === a.tid; })[0]; if (pp && S.tagNachfassOffen && tagNachfassPerson(pp).nach === 'hessler') S.tagNachfassText = 'Da du seit dem Meeting die Center übernommen hast, gebe ich dir hiermit nochmal alle Dinge, die noch nicht erledigt sind oder zu denen es noch keine Rückmeldung gab.'; })(); S.tagAuftragOffen = null; render(); return; }
+  if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; (function() { var pp = (S.tagespunkte || []).filter(function(x) { return x && x.id === a.tid; })[0]; if (pp && S.tagNachfassOffen && tagNachfassPerson(pp).nach === 'hessler') S.tagNachfassText = 'Da du von Metin die Center übernommen hast, gebe ich dir hiermit nochmal alle Dinge, die noch nicht erledigt sind oder zu denen es noch keine Rückmeldung gab.'; })(); S.tagAuftragOffen = null; render(); return; }
   if (a.action === 'tag-nachfass-abbrechen') { S.tagNachfassOffen = null; S.tagNachfassWahl = null; S.tagNachfassText = ''; render(); return; }
   if (a.action === 'tag-nachfass-senden') { tagNachfassSenden(a.tid); return; }
   if (a.action === 'tag-strich') { (S.tagStrich = S.tagStrich || {})[a.tid + ':' + a.idx] = !((S.tagStrich || {})[a.tid + ':' + a.idx] !== false); render(); return; }
@@ -7630,7 +7630,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-22a';
+var APP_STAND = '2026-12-22b';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
