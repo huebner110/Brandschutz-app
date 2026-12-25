@@ -144,6 +144,7 @@
     .tab-leiste { position: fixed; bottom: 0; left: 0; right: 0; z-index: 150; display: grid; grid-template-columns: repeat(5, 1fr); background: rgba(20,19,17,0.97); backdrop-filter: blur(10px); border-top: 1px solid var(--border); padding: 4px 4px calc(4px + var(--safe-bottom)); }
     .tab-leiste button { background: none; border: 0; color: var(--text-light); font-family: inherit; font-size: 11px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 5px; cursor: pointer; position: relative; }
     .tab-leiste button.aktiv { color: var(--primary); }
+    .lb-todo li.tag-gruppe { display: block; padding: 8px 14px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-light); background: var(--band); border-top: 1px solid var(--border); }
     .tab-leiste .zahl { position: absolute; top: 2px; left: calc(50% + 6px); background: var(--crit); color: #fff; border-radius: 9px; font-size: 10px; padding: 0 5px; line-height: 16px; min-width: 16px; }
     .bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px 12px calc(10px + var(--safe-bottom)); background: rgba(27,26,24,0.95); backdrop-filter: blur(10px); border-top: 0.5px solid var(--border); }
     /* Beim Tippen feste Leisten ausblenden: sonst schiebt Safari auf dem iPad die Seite beim Öffnen der Tastatur */
@@ -358,6 +359,12 @@ function applyBegehungsplan() {
 }
 var APP_URL = 'https://huebner110.github.io/Brandschutz-app/';
 var FLOOR_OPTIONS = ['EG','1.OG','2.OG','3.OG','DG','UG','2.UG'];
+/* Stockwerke je Standort: S.stockwerke[standort] = Liste (Einstellungen). Leer = Standardliste FLOOR_OPTIONS. */
+function floorListe(standort) {
+  var st = standort || (S.currentInspection && S.currentInspection.standort) || '';
+  var l = S.stockwerke && S.stockwerke[st];
+  return (l && l.length) ? l : FLOOR_OPTIONS;
+}
 
 var DEFAULT_CATEGORIES = [
   { id:'bst', name:'Brandschutztüren', items:[
@@ -459,6 +466,7 @@ var S = {
   lastStandort: 'Sendling',
   collapsedCats: {},
   intervalle: {},
+  stockwerke: {},
   currentPhotoTarget: null,
   mitarbeiter: {},
   unterweisungen: [],
@@ -661,6 +669,7 @@ function save() {
     localStorage.setItem('bs2_gf_email', S.gfEmail);
     localStorage.setItem('bs2_gf_cc', S.gfCc);
     localStorage.setItem('bs2_intervalle', JSON.stringify(S.intervalle));
+    localStorage.setItem('bs2_stockwerke', JSON.stringify(S.stockwerke || {}));
     localStorage.setItem('bs2_ma', JSON.stringify(S.mitarbeiter));
     localStorage.setItem('bs2_uw', JSON.stringify(S.unterweisungen));
     localStorage.setItem('bs2_anlagen', JSON.stringify(S.anlagen));
@@ -734,6 +743,7 @@ function load() {
     S.arbeitszeit = az ? JSON.parse(az) : [];
     S.zugaenge = JSON.parse(localStorage.getItem('bs2_zugaenge') || '[]');
     S.intervalle = iv ? JSON.parse(iv) : {};
+    try { S.stockwerke = JSON.parse(localStorage.getItem('bs2_stockwerke') || '{}') || {}; } catch (e) { S.stockwerke = {}; }
     S.srvUrl = localStorage.getItem('bs2_srv_url') || '';
     S.srvKey = localStorage.getItem('bs2_srv_key') || '';
     // Migration: Prüffristen-Kategorie ergänzen falls noch nicht vorhanden
@@ -984,7 +994,7 @@ var TAB_VIEWS = { home: 'home', dashboard: 'home', standort: 'home', tag: 'tag',
   matrix: 'mehr', 'qr-codes': 'mehr', settings: 'mehr', hilfe: 'mehr' };
 
 function tabLeisteHtml(aktiv) {
-  var nUeber = offeneMaengelAlle().filter(function(it) { return tageUeberfaellig(it.mangel) > 0; }).length;
+  var nUeber = offeneMaengelAlle().filter(function(it) { return tageUeberfaellig(it.mangel) > 0 && !beiAnderen(it.mangel); }).length;
   var tabs = [
     { id: 'tag', action: 'go-tag', label: 'Mein Tag', zahl: offeneTagespunkte().length, icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 8 8 4"/><polyline points="3 13 5 15 8 11"/><line x1="11" y1="6" x2="21" y2="6"/><line x1="11" y1="13" x2="21" y2="13"/><line x1="11" y1="20" x2="21" y2="20"/><circle cx="5" cy="20" r="1.5"/></svg>' },
     { id: 'home', action: 'go-home', label: 'Lage', icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>' },
@@ -1016,11 +1026,15 @@ function vMehr() {
     { action: 'go-hilfe', icon: 'aufgabe', titel: 'Hilfe', sub: 'alle Funktionen erklärt' }
   ];
   return '<div class="header header-dark"><div class="header-center"><div class="header-title-sm">Mehr</div></div></div>' +
-    '<div class="content lb"><div class="lb-panel"><ul class="lb-todo">' + eintraege.map(function(e) {
-      return '<li data-action="' + e.action + '"><span class="lb-icon' + (e.ton ? ' ' + e.ton : '') + '">' + LB_ICON[e.icon] + '</span>' +
-        '<span class="t"><b>' + e.titel + '</b><span>' + e.sub + '</span></span>' +
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></li>';
-    }).join('') + '</ul></div>' +
+    '<div class="content lb">' + [['Täglich', ['go-aufgaben', 'go-vorschlaege', 'go-termine', 'go-belege']], ['Anlagen und Personal', ['go-technik', 'go-unterweisungen', 'go-matrix', 'go-arbeitszeit']],
+      ['Seltener', ['go-qr', 'go-zugaenge', 'go-settings', 'go-hilfe']]].map(function(gr) {
+      return '<div class="lb-panel"><h2>' + gr[0] + '</h2><ul class="lb-todo">' + gr[1].map(function(ac) {
+        var e = eintraege.filter(function(x) { return x.action === ac; })[0]; if (!e) return '';
+        return '<li data-action="' + e.action + '"><span class="lb-icon' + (e.ton ? ' ' + e.ton : '') + '">' + LB_ICON[e.icon] + '</span>' +
+          '<span class="t"><b>' + e.titel + '</b><span>' + e.sub + '</span></span>' +
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></li>';
+      }).join('') + '</ul></div>';
+    }).join('') +
     '<button class="btn-outline" style="width:100%" data-action="backup-export">Backup-Datei erstellen (.json)</button></div>';
 }
 
@@ -1099,12 +1113,15 @@ function vHome() {
     return '<option value="' + l + '"' + (l === S.lastStandort ? ' selected' : '') + '>' + l + '</option>';
   }).join('');
 
-  var recentHtml = recent.length ? '<div class="section-header">Letzte Begehung je Standort</div>' + recent.map(inspListeHtml).join('') : '';
+  var recentHtml = '';
   // Offene Direktmeldungen (mindestens ein nicht behobener Mangel), neueste zuerst; erledigte stehen auf der Standortseite
   var meldungen = S.inspections.filter(function(i) {
     return i.schnellmeldung && (i.maengel || []).some(function(m) { return !m.behoben; });
   }).sort(nachDatumAbsteigend);
-  if (meldungen.length) recentHtml += '<div class="section-header">Offene Direktmeldungen</div>' + meldungen.map(inspListeHtml).join('');
+  if (meldungen.length) {
+    var mAuf = !!(S.tagSek && S.tagSek.direkt);
+    recentHtml += '<div class="lb-panel"><h2 data-action="tag-sek" data-sek="direkt" style="cursor:pointer">' + (mAuf ? '▾ ' : '▸ ') + 'Offene Direktmeldungen <small>' + meldungen.length + '</small></h2></div>' + (mAuf ? meldungen.map(inspListeHtml).join('') : '');
+  }
 
   return '<div class="header header-dark">' +
     LOGO_HTML +
@@ -1702,6 +1719,7 @@ var MG_GRUPPEN = ['Jetzt nachfassen', 'Überfällig bei mir', 'Bei mir', 'Warte 
 
 function vMaengelGlobal() {
   var alle = offeneMaengelAlle();
+  var mgNAnd = alle.filter(function(it) { return beiAnderen(it.mangel); }).length, mgNMir = alle.length - mgNAnd;
   var filter = S.mgFilter || 'alle';
   var ort = S.mgStandort || '';
   var bei = S.mgBei || 'mir';
@@ -1744,7 +1762,7 @@ function vMaengelGlobal() {
 
   return '<div class="header header-dark">' +
     '<div class="header-center"><div class="header-title-sm">Offene Mängel</div>' +
-    '<div class="header-sub">' + items.length + (items.length === alle.length ? ' gesamt' : ' von ' + alle.length) + '</div></div>' +
+    '<div class="header-sub">' + items.length + ' angezeigt · bei mir ' + mgNMir + ' · bei anderen ' + mgNAnd + '</div></div>' +
     '</div>' +
     '<div style="padding:10px 12px;background:var(--card);border-bottom:0.5px solid var(--border)">' +
     '<div style="display:flex;gap:6px;margin-bottom:8px">' + [['standort', 'Nach Standort'], ['wer', 'Nach Dran']].map(function(f) {
@@ -1819,7 +1837,7 @@ function vInspection() {
         var floorMode = check.stockwerkMode;
         var stockwerk = check.stockwerk || '';
         var floorSelectVal = floorMode === 'custom' ? 'custom' : stockwerk;
-        var floorOptsHtml = '<option value="">Stockwerk wählen</option>' + FLOOR_OPTIONS.map(function(f) {
+        var floorOptsHtml = '<option value="">Stockwerk wählen</option>' + floorListe().map(function(f) {
           return '<option value="' + f + '"' + (floorSelectVal === f ? ' selected' : '') + '>' + f + '</option>';
         }).join('') + '<option value="custom"' + (floorSelectVal === 'custom' ? ' selected' : '') + '>Sonstige…</option>';
         var floorCustomHtml = floorSelectVal === 'custom'
@@ -1905,6 +1923,10 @@ function vInspection() {
     '<div class="form-group" style="margin-bottom:0"><label class="form-label">Anwesende Personen</label>' +
     '<input type="text" class="form-input" value="' + (insp.anwesende || '') + '" placeholder="z.B. Centerleiter" onblur="changeInspAnwesende(this.value)"></div>' +
     '</div>' +
+    '<div class="card" style="display:flex;align-items:center;gap:10px;margin-bottom:12px">' +
+    '<div style="flex:1;min-width:0;font-size:13px;line-height:1.4"><b>Stockwerke:</b> ' + escH(floorListe(insp.standort).join(', ')) +
+    (S.stockwerke && S.stockwerke[insp.standort] ? '' : ' <span style="color:var(--text-light)">(Standard)</span>') + '</div>' +
+    '<button type="button" class="btn-sm-outline" onclick="stockwerkeBearbeiten()">Ändern</button></div>' +
     catsHtml + '</div>' +
     '<div class="bottom-bar">' + finishBtn + '</div>';
 }
@@ -2042,6 +2064,8 @@ function vSchnellmangelErgebnis() {
         '<div style="font-size:11px;color:var(--text-light)">Das PDF wird erstellt und im Teilen-Menü angehängt. Dort „Mail“ wählen und den Empfänger eintragen. Der Betreff liegt dann in der Zwischenablage: in der Mail auf „Betreff“ tippen und „Einsetzen“ wählen.</div>' +
         '<button class="btn-outline" data-action="export-schnellmangel">' + (m.bedenken ? 'Bedenkenanzeige drucken / als PDF sichern' : 'Drucken / als PDF sichern') + '</button>' +
         '<a href="' + mailtoHref + '" style="text-decoration:none"><button class="btn-outline" style="width:100%">Mail ohne Anhang</button></a>') +
+    (insp.unterschrift ? '<div class="card" style="padding:10px"><div class="form-label" style="margin-bottom:6px">Unterschrift im PDF</div><img src="' + insp.unterschrift + '" style="max-width:100%;background:#fff;border-radius:8px;border:0.5px solid var(--border)"></div>' : '') +
+    '<button class="btn-outline" data-action="go-unterschrift-sm">' + (insp.unterschrift ? 'Neu unterschreiben' : (S.abrUnterschrift ? 'Unterschrift für dieses PDF (sonst die aus den Einstellungen)' : 'Unterschrift hinzufügen')) + '</button>' +
     '<button class="btn-outline" data-action="edit-schnellmangel">Angaben bearbeiten</button>' +
     '<button class="btn-outline" data-action="go-home">Fertig</button>' +
     '<button class="btn-danger" data-action="del-insp" data-id="' + insp.id + '" style="margin-top:14px">Meldung löschen</button>' +
@@ -2271,6 +2295,12 @@ function vSettings() {
     return '<option value="' + v + '">' + (v === '0' ? 'Kein' : v + ' Tage') + '</option>';
   }).join('');
 
+  var stockwerkeHtml = '';
+  for (var si = 0; si < LOCATIONS.length; si++) {
+    var sl = LOCATIONS[si];
+    stockwerkeHtml += '<div class="form-group"><label class="form-label">' + escH(sl) + '</label>' +
+      '<input type="text" class="form-input" data-action="set-stockwerke" data-loc="' + escH(sl) + '" value="' + escH(((S.stockwerke || {})[sl] || []).join(', ')) + '" placeholder="' + escH(FLOOR_OPTIONS.join(', ')) + '" autocapitalize="off" autocorrect="off"></div>';
+  }
   var intervallHtml = '';
   for (var li = 0; li < LOCATIONS.length; li++) {
     var loc = LOCATIONS[li];
@@ -2319,6 +2349,8 @@ function vSettings() {
     '<button class="btn-sm-outline" data-action="save-settings">Speichern</button></div>' +
     '<div class="section-header">Begehungsintervall je Standort</div>' +
     '<div class="card">' + intervallHtml + '</div>' +
+    '<div class="section-header">Stockwerke je Standort</div>' +
+    '<div class="card"><div style="font-size:12px;color:var(--text-light);margin-bottom:10px;line-height:1.5">Mit Komma trennen, in der Reihenfolge der Auswahl. Leer lassen = Standard (' + escH(FLOOR_OPTIONS.join(', ')) + ').</div>' + stockwerkeHtml + '</div>' +
     '<div class="section-header" style="display:flex;justify-content:space-between;align-items:center">' +
     '<span>Prüfkategorien</span>' +
     '<button class="btn-sm-outline" data-action="add-cat">+ Kategorie</button></div>' +
@@ -2461,7 +2493,7 @@ function vHilfe() {
 
     '<div class="section-header">Leiste unten</div>' +
     hSection('⌂', 'Mein Tag, Lage, Mängel, Vorgänge, Mehr',
-      'Mein Tag = Startseite: Begehung starten und Mangel melden, Termine heute, Fahrt-Zettel zum Abhaken, Fristen und Überfälliges, Wartet auf Antwort (eingeklappt). Lage = Standort-Kacheln. Mängel = offene Mängel (zuerst die bei dir, überfällige oben; Mangel antippen für alle Knöpfe, die rote Zahl zeigt die überfälligen). Vorgänge = Mail-Vorgänge. Mehr = Aufgaben, Technik, Unterweisungen, Vorschläge, Terminkalender, Belege, Compliance-Matrix, QR-Codes, Einstellungen, Hilfe.') +
+      'Mein Tag = Startseite: Begehung starten und Mangel melden, Termine heute, Fahrt-Zettel zum Abhaken, Fristen und Überfälliges, Wartet auf Antwort (eingeklappt). Lage = Standort-Kacheln. Mängel = offene Mängel (zuerst die bei dir, überfällige oben; Mangel antippen für alle Knöpfe, die rote Zahl zeigt die bei dir überfälligen). Vorgänge = Mail-Vorgänge. Mehr = Aufgaben, Technik, Unterweisungen, Vorschläge, Terminkalender, Belege, Compliance-Matrix, QR-Codes, Einstellungen, Hilfe.') +
     hSection('👥', 'Unterweisungen',
       'Brandschutzunterweisungen verwalten. Pro Standort Mitarbeiterliste pflegen, Unterweisungen erfassen und Nachweise als PDF exportieren. Die App zeigt automatisch an wenn die Jahresfrist (DGUV V2) abläuft.') +
     hSection('△', 'Offene Mängel',
@@ -2586,9 +2618,10 @@ function collectAllTermine() {
 }
 
 function vTerminkalender() {
-  var filter = S.termineFilter || '90';
+  var filter = S.termineFilter || '30';
   var filterDefs = [
     { val: 'overdue', label: 'Überfällig' },
+    { val: 'alt', label: 'Alt' },
     { val: '30',  label: '30 Tage' },
     { val: '90',  label: '90 Tage' },
     { val: 'all', label: 'Alle' }
@@ -2608,17 +2641,20 @@ function vTerminkalender() {
   var alle = collectAllTermine();
   var liste = alle.filter(function(t) {
     if (filter === 'overdue') return t.dl < 0;
-    if (filter === '30') return t.dl <= 30;
-    if (filter === '90') return t.dl <= 90;
+    if (filter === 'alt') return t.dl < -90;
+    if (filter === '30') return t.dl >= -90 && t.dl <= 30;
+    if (filter === '90') return t.dl >= -90 && t.dl <= 90;
     return true;
   });
+  var altCount = alle.filter(function(t) { return t.dl < -90; }).length;
 
   var overdueCount = alle.filter(function(t) { return t.dl < 0; }).length;
   var soonCount = alle.filter(function(t) { return t.dl >= 0 && t.dl <= 30; }).length;
 
   var listHtml = '';
+  if (altCount && (filter === '30' || filter === '90')) listHtml += '<div class="card" style="margin-bottom:10px;padding:10px 14px;cursor:pointer;border-left:3px solid var(--crit)" data-action="termine-filter" data-filter="alt"><b style="font-size:13px">' + altCount + ' alte Einträge klären</b><div style="font-size:12px;color:var(--text-light);margin-top:2px">über 90 Tage überfällig, hier ausgeblendet. Antippen zum Ansehen.</div></div>';
   if (liste.length === 0) {
-    listHtml = '<div class="card empty-state">Keine Termine in diesem Zeitraum.</div>';
+    listHtml += '<div class="card empty-state">Keine Termine in diesem Zeitraum.</div>';
   } else {
     var lastMonth = '';
     for (var ti = 0; ti < liste.length; ti++) {
@@ -2659,7 +2695,7 @@ function vTerminkalender() {
   return '<div class="header header-dark">' +
     '<button class="icon-btn" data-action="go-home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg></button>' +
     '<div class="header-center"><div class="header-title-sm">Terminkalender</div>' +
-    '<div class="header-sub">' + overdueCount + ' überfällig &middot; ' + soonCount + ' in 30 Tagen</div></div>' +
+    '<div class="header-sub">' + (overdueCount - altCount) + ' überfällig &middot; ' + soonCount + ' in 30 Tagen' + (altCount ? ' &middot; ' + altCount + ' alt' : '') + '</div></div>' +
     '</div>' +
     '<div style="padding:10px 12px 4px;display:flex;gap:6px;background:var(--card);border-bottom:0.5px solid var(--border)">' + filterHtml + '</div>' +
     '<div class="content" style="padding-top:10px">' + listHtml +
@@ -2812,17 +2848,19 @@ function vAufgaben() {
         else if (dl <= 14) fristBadge = '<span class="badge badge-warn">Fällig in ' + dl + ' d</span>';
       }
       var statusOpts = AUFGABEN_STATUS.map(function(st) { return '<option' + (st === t.status ? ' selected' : '') + '>' + st + '</option>'; }).join('');
+      var agAuf = !!(S.agOffen && S.agOffen[t.id]);
       listHtml += '<div class="card" style="margin-bottom:8px;padding:12px 14px;border-left:3px solid ' + sc.color + (erledigt ? ';opacity:0.6' : '') + '">' +
-        '<div style="display:flex;align-items:flex-start;gap:8px" data-action="aufgabe-edit" data-agid="' + t.id + '">' +
+        '<div style="display:flex;align-items:flex-start;gap:8px;cursor:pointer" data-action="ag-karte" data-agid="' + t.id + '">' +
         '<div style="flex:1;min-width:0">' +
-        '<div style="font-size:13px;font-weight:700;margin-bottom:3px' + (erledigt ? ';text-decoration:line-through' : '') + '">' + t.aufgabe + '</div>' +
+        '<div style="font-size:13px;font-weight:700;margin-bottom:3px' + (erledigt ? ';text-decoration:line-through' : '') + (agAuf ? '' : ';display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden') + '">' + t.aufgabe + '</div>' +
         '<div style="font-size:12px;color:var(--text-light)">' + (t.zustaendig ? t.zustaendig : '') + (t.frist ? ' &middot; Frist: ' + fmtDate(t.frist) : '') + '</div>' +
-        (t.bemerkung && !erledigt ? '<div style="font-size:12px;color:var(--text-light);margin-top:3px">' + t.bemerkung + '</div>' : '') +
-        '</div>' + fristBadge + '</div>' +
+        (t.bemerkung && !erledigt && agAuf ? '<div style="font-size:12px;color:var(--text-light);margin-top:3px">' + t.bemerkung + '</div>' : '') +
+        '</div>' + fristBadge + '</div>' + (!agAuf ? '' :
         '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
         '<select class="aufgabe-status-sel" data-agid="' + t.id + '" style="flex:1;background:' + sc.bg + ';color:' + sc.color + ';border:1px solid ' + sc.border + ';border-radius:8px;padding:6px 8px;font-size:12px;font-weight:700;font-family:inherit">' + statusOpts + '</select>' +
         (!erledigt ? '<button class="btn-sm-ok" data-action="aufgabe-status" data-agid="' + t.id + '" data-status="Erledigt">&#10003; Erledigt</button>' : '') +
-        '</div></div>';
+        '<button class="btn-outline" style="width:auto;margin:0;padding:6px 12px;font-size:12px" data-action="aufgabe-edit" data-agid="' + t.id + '">Bearbeiten</button>' +
+        '</div>') + '</div>';
     }
   }
   if (filter === 'aktiv' && erledigtCount) {
@@ -3015,8 +3053,20 @@ var TAG_AUFTRAG_VORLAGEN = ['Stand aktualisieren', 'Nachfass-Mail schreiben', 'T
 var TAG_ERGEBNIS_VORLAGEN = ['Erreicht: ', 'Nicht erreicht, morgen nochmal', 'Rückruf vereinbart am ', 'Termin vereinbart am '];
 var FENSTER_NAME = { morgen: 'Morgen', mittag: 'Mittag', nachmittag: 'Heimfahrt' };
 
+// Der Server legt Rückfragen täglich neu an, solange sie offen sind (gleicher Titel, anderes Datum in der Kennung).
+// Angezeigt wird je Titel und Zustand nur der neueste (seit 19.12.2026), Abhaken gilt für alle gleichen.
+function tagOhneDoppelte(liste) {
+  var neueste = {};
+  liste.forEach(function(p) {
+    if (!p || p.art !== 'rueckfrage') return;
+    var k = String(p.titel) + '|' + (p.erledigt ? 1 : 0);
+    if (!neueste[k] || String(p.erstellt || '') > String(neueste[k].erstellt || '')) neueste[k] = p;
+  });
+  return liste.filter(function(p) { return !p || p.art !== 'rueckfrage' || neueste[String(p.titel) + '|' + (p.erledigt ? 1 : 0)] === p; });
+}
+
 function offeneTagespunkte() {
-  return (S.tagespunkte || []).filter(function(p) { return p && !p.erledigt && p.art !== 'termin' && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; });
+  return tagOhneDoppelte(S.tagespunkte || []).filter(function(p) { return p && !p.erledigt && p.art !== 'termin' && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; });
 }
 
 /* ── NINOX (nur lesen, seit 08.12.2026) ──
@@ -3171,14 +3221,16 @@ function ninoxStandortHtml(loc) {
 }
 
 function vMeinTag() {
-  var alle = (S.tagespunkte || []).filter(function(p) { return p && p.id && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; })
+  var alle = tagOhneDoppelte((S.tagespunkte || []).filter(function(p) { return p && p.id && p.art !== 'kalender' && p.art !== 'anforderung' && p.art !== 'vorgangauftrag'; }))
     .sort(function(a, b) { return (a.nr || 0) - (b.nr || 0); });
   var neuester = alle.reduce(function(m, p) { return (p.erstellt || '') > (m.erstellt || '') ? p : m; }, {});
   // Kopfzeile: heutiger Tag und Stand = jüngste Änderung (neuer Zettel oder Haken, auch vom Server), seit 10.11.2026
   var jetztD = new Date(), heuteLokal = jetztD.getFullYear() + '-' + ('0' + (jetztD.getMonth() + 1)).slice(-2) + '-' + ('0' + jetztD.getDate()).slice(-2);
   var standMs = alle.reduce(function(m, p) { return Math.max(m, Date.parse(p.erstellt || '') || 0, Date.parse(p.erledigtAm || '') || 0); }, 0);
   var sub = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][jetztD.getDay()] + ', ' + fmtDate(heuteLokal) +
-    (standMs ? ' · Stand ' + ('0' + new Date(standMs).getHours()).slice(-2) + ':' + ('0' + new Date(standMs).getMinutes()).slice(-2) : '');
+    (standMs ? ' · Stand ' + (function(d) { var ds = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      return ds === heuteLokal ? '' : WOCHENTAG_KURZ[d.getDay()] + ' ' + fmtDate(ds).slice(0, 6) + ' '; })(new Date(standMs)) +
+      ('0' + new Date(standMs).getHours()).slice(-2) + ':' + ('0' + new Date(standMs).getMinutes()).slice(-2) : '');
   var html = '';
   // Abgehaktes verschwindet aus der Liste (Wunsch Thomas), bleibt aber gespeichert und lässt sich einblenden
   var nErledigt = alle.filter(function(p) { return p.erledigt; }).length;
@@ -3188,8 +3240,14 @@ function vMeinTag() {
   TAG_ARTEN.forEach(function(g) {
     var punkte = alle.filter(function(p) { return g.arten.indexOf(p.art) >= 0 && !p.erledigt; });
     if (!punkte.length) return;
+    // Rückfragen: Sammelmails (mehrere Punkte) zuerst, dann nach Titel; sonst nach Nummer wie bisher
+    if (g.art === 'rueckfrage') punkte.sort(function(a, b) {
+      var na = (/\((\d+) Punkte\)/.exec(a.titel) || [0, 0])[1], nb = (/\((\d+) Punkte\)/.exec(b.titel) || [0, 0])[1];
+      return nb - na || String(a.titel).localeCompare(String(b.titel), 'de');
+    });
     var ziel = g.bereich === 'auto' ? 'auto' : 'heute';
     anzahl[ziel] += punkte.length;
+    if (ziel === 'heute') zeilen[ziel].push('<li class="tag-gruppe">' + escH(g.titel) + ' · ' + punkte.length + '</li>');
     zeilen[ziel].push(punkte.map(function(p) {
         var nummer = String(p.nummer || '').replace(/[^0-9+]/g, '');
         // Thomas telefoniert über die 3CX-App: Nummer kopieren und dort einfügen
@@ -3200,7 +3258,7 @@ function vMeinTag() {
         if (TAG_AUFTRAG && !g.ohneHaken && !p.erledigt) rechts = '<span class="tag-rechts" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + rechts.replace(/^<span class="tag-rechts">|<\/span>$/g, '') +
           (verschiebbar ? '<button class="tag-auftrag-knopf" data-action="tag-verschieben" data-tid="' + escH(p.id) + '">↷ Verschieben</button>'
             : '<button class="tag-auftrag-knopf" data-action="tag-auftrag" data-tid="' + escH(p.id) + '">' + (g.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + '</button>') +
-          ((g.art === 'anruf' || tagStrichZeilen(p).length) && TAG_NACHFASSMAIL ? '<button class="tag-auftrag-knopf" data-action="tag-nachfass" data-tid="' + escH(p.id) + '">✉ Nachfassmail</button>' : '') + '</span>';
+          ((g.art === 'anruf' || tagStrichZeilen(p).length) && TAG_NACHFASSMAIL ? '<button class="tag-auftrag-knopf" data-action="tag-nachfass" data-tid="' + escH(p.id) + '">✉ Nachfassmail' + (tagStrichZeilen(p).length ? ' (' + tagStrichZeilen(p).filter(function(x) { return tagStrichAn(p, x.idx); }).length + ' Punkte)' : '') + '</button>' : '') + '</span>';
         var auftragZeile = !TAG_AUFTRAG || !p.auftrag ? '' : '<span class="auftrag">' + (p.verschiebenAuf ? 'Verschieben auf ' + fmtDate(p.verschiebenAuf) : (p.art === 'anruf' ? 'Ergebnis' : 'Auftrag') + ': ' + escH(p.auftrag)) + ' · ' +
           (p.auftragStatus === 'erledigt' ? 'erledigt' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
             : p.auftragStatus === 'rueckfrage' ? 'Rückfrage' + (p.auftragErgebnis ? ': ' + escH(p.auftragErgebnis) : '')
@@ -3270,7 +3328,7 @@ function vMeinTag() {
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></button>' +
         '<span class="t"><b>' + escH(p.titel) + '</b><span class="auftrag">' + (uhr ? uhr + ' · ' : '') + escH(p.erledigtGrund || 'von dir abgehakt') + '</span></span></li>';
     }).join('') + '</ul></div>';
-  if (TAG_ZETTEL_KNOPF) html += tagZettelKnopf();
+  if (TAG_ZETTEL_KNOPF && new Date().getDay() >= 1 && new Date().getDay() <= 5) html += tagZettelKnopf();   // Mo bis Fr ganztägig, am Wochenende nicht (21.12.2026)
   html = tagFeierabendHtml() + azKarte() + html;
   if (TAG_KALENDER) html = '<div class="tag-raster">' + tagKalender() + '<div>' + html + '</div></div>';
   if (reiter === 'auto') html = aufgaben('auto', 'Anrufe und Diktate', 'Gerade keine Anrufe oder Diktate.') +
@@ -3440,10 +3498,14 @@ function tagStrichZeilen(p) {
 }
 function tagStrichAn(p, idx) { return (S.tagStrich || {})[p.id + ':' + idx] !== false; }
 function tagInfoZeilen(p, info) {
+  var erste = true;
   return info.split(/\n/).map(function(z, i) {
     if (!(TAG_NACHFASSMAIL && !p.erledigt && p.info && /^\s*-\s+\S/.test(z))) return escH(z);
-    return '<label style="display:flex;gap:8px;align-items:flex-start;padding:3px 0"><input type="checkbox" data-action="tag-strich" data-tid="' + escH(p.id) + '" data-idx="' + i + '"' + (tagStrichAn(p, i) ? ' checked' : '') + ' style="margin-top:4px"><span>' + escH(z.replace(/^\s*-\s+/, '')) + '</span></label>';
-  }).join('<br>').replace(/<\/label><br>/g, '</label>');
+    // Auswahl für die Sammelmail, nicht „erledigt“: eigene Überschrift, orange Quadrate (19.12.2026)
+    var kopf = erste ? '<span style="display:block;font-size:12px;font-weight:700;color:var(--primary);margin:6px 0 2px">Für die Sammelmail auswählen:</span>' : '';
+    erste = false;
+    return kopf + '<label style="display:flex;gap:8px;align-items:flex-start;padding:3px 0"><input type="checkbox" data-action="tag-strich" data-tid="' + escH(p.id) + '" data-idx="' + i + '"' + (tagStrichAn(p, i) ? ' checked' : '') + ' style="margin-top:4px;accent-color:#E8890C;width:18px;height:18px;border-radius:3px;flex:0 0 18px"><span>' + escH(z.replace(/^\s*-\s+/, '')) + '</span></label>';
+  }).join('<br>').replace(/<\/label><br>/g, '</label>').replace(/<\/span><br>/g, '</span>');
 }
 function tagNachfassKurz(t, n) { t = String(t || '').replace(/\\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).replace(/\\s+\\S*$/, '') + ' …' : t; }
 function tagNachfassKandidaten(p) {
@@ -3455,7 +3517,8 @@ function tagNachfassKandidaten(p) {
     var seine = trifft(z) || (pe.haustechnik && pe.standorte.indexOf(it.insp.standort) >= 0 && mangelFallPruefen(it).fall === 'A');
     if (!seine) return;
     var gs = mangelGesendet(m);
-    liste.push({ key: 'm:' + it.insp.id + ':' + m.id, art: 'Mangel', ort: it.insp.standort,
+    liste.push({ key: 'm:' + it.insp.id + ':' + m.id, art: 'Mangel', ort: it.insp.standort, kurz: tagNachfassKurz(mangelTitel(m), 80),
+      detail: [ohneVerlauf(m.beschreibung) || mangelTitel(m), 'Zuständig: ' + mangelZustaendig(m), m.frist ? 'Frist: ' + fmtDate(m.frist) : '', gs && gs.gesendet ? 'Gemeldet am ' + fmtDate(gs.gesendet) : ''].filter(Boolean),
       text: it.insp.standort + ': ' + tagNachfassKurz(mangelTitel(m), 120) + (m.frist ? ' (Frist ' + fmtDate(m.frist) + ')' : '') + (gs && gs.gesendet ? ' (am ' + fmtDate(gs.gesendet) + ' gemeldet)' : '') });
   });
   liste.sort(function(a, b) { return String(a.ort).localeCompare(String(b.ort)); });
@@ -3463,13 +3526,13 @@ function tagNachfassKandidaten(p) {
   (S.vorgaenge || []).forEach(function(v) {
     if (!v || !v.id || v.aktion) return;
     if (!(ids.indexOf(v.id) >= 0 || (eigen && String(v.an || '').toLowerCase().indexOf(eigen) >= 0 && (v.art === 'offen' || v.art === 'antwort')))) return;
-    liste.push({ key: 'v:' + v.id, art: 'Mail', ort: '', text: 'Offener Mail-Vorgang „' + String(v.betreff || '').slice(0, 90) + '“' + (v.gesendet ? ' (gesendet ' + fmtDate(v.gesendet) + ')' : '') + (v.frist ? ', Frist ' + fmtDate(v.frist) : '') });
+    liste.push({ key: 'v:' + v.id, art: 'Mail', ort: '', kurz: 'Offener Mail-Vorgang: ' + String(v.betreff || '').slice(0, 70), detail: [String(v.betreff || ''), v.an ? 'An: ' + v.an : '', v.gesendet ? 'Gesendet ' + fmtDate(v.gesendet) : '', v.frist ? 'Frist: ' + fmtDate(v.frist) : ''].filter(Boolean), text: 'Offener Mail-Vorgang „' + String(v.betreff || '').slice(0, 90) + '“' + (v.gesendet ? ' (gesendet ' + fmtDate(v.gesendet) + ')' : '') + (v.frist ? ', Frist ' + fmtDate(v.frist) : '') });
   });
   if (suche.length) {
     var nx = S.ninoxStand && S.ninoxStand.standorte || {};
     Object.keys(nx).forEach(function(loc) { (nx[loc] || []).forEach(function(e) {
       if (!e || !e.nr || ninoxErledigtAm(e) || !trifft((e.text || '') + ' ' + (e.von || ''))) return;
-      liste.push({ key: 'n:' + e.nr, art: 'Ninox', ort: loc, text: loc + ' (Ninox ' + e.nr + '): ' + String(e.text || '').slice(0, 110) });
+      liste.push({ key: 'n:' + e.nr, art: 'Ninox', ort: loc, kurz: 'Ninox ' + e.nr + ': ' + String(e.text || '').slice(0, 70), detail: [String(e.text || ''), e.von ? 'Von: ' + e.von : ''].filter(Boolean), text: loc + ' (Ninox ' + e.nr + '): ' + String(e.text || '').slice(0, 110) });
     }); });
   }
   return liste;
@@ -3477,9 +3540,19 @@ function tagNachfassKandidaten(p) {
 function tagNachfassForm(p) {
   var k = tagNachfassKandidaten(p), pe = tagNachfassPerson(p);
   if (!S.tagNachfassWahl) S.tagNachfassWahl = k.reduce(function(o, x) { o[x.key] = true; return o; }, {});
-  var zeilen = k.length ? k.map(function(x) {
-    return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;font-size:14px"><input type="checkbox" data-action="tag-nachfass-wahl" data-key="' + escH(x.key) + '"' + (S.tagNachfassWahl[x.key] ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + escH(x.art) + '</b> ' + escH(x.text) + '</span></label>';
-  }).join('') : '<div style="font-size:14px;color:var(--text-light);padding:4px 0">Keine offenen Mängel oder Vorgänge zu dieser Person gefunden. Du kannst unten trotzdem einen Text eintragen.</div>';
+  var zeilen = '';
+  if (k.length) {
+    var gr = {}, orte = [];
+    k.forEach(function(x) { var o = x.ort || 'Sonstiges'; if (!gr[o]) { gr[o] = []; orte.push(o); } gr[o].push(x); });
+    zeilen = orte.map(function(o) {
+      return '<div style="font-size:12px;font-weight:700;color:var(--primary);margin:10px 0 2px;text-transform:uppercase">' + escH(o) + ' (' + gr[o].length + ')</div>' + gr[o].map(function(x) {
+        return '<div style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:14px;border-top:1px solid var(--border)"><input type="checkbox" data-action="tag-nachfass-wahl" data-key="' + escH(x.key) + '"' + (S.tagNachfassWahl[x.key] ? ' checked' : '') + ' style="margin-top:3px;accent-color:#E8890C;width:18px;height:18px;flex:0 0 18px">' +
+          '<details style="flex:1;min-width:0"><summary style="cursor:pointer"><b>' + escH(x.art) + '</b> ' + escH(x.kurz || x.text) + '</summary>' +
+          '<div style="font-size:13px;color:var(--text-light);padding:4px 0 2px">' + (x.detail || [x.text]).map(function(d) { return '<div>' + escH(d) + '</div>'; }).join('') + '</div></details></div>';
+      }).join('');
+    }).join('') + '<div style="font-size:13px;margin-top:8px"><b>' + k.filter(function(x) { return S.tagNachfassWahl[x.key]; }).length + ' von ' + k.length + '</b> Punkten kommen in die Mail. Tippe auf einen Punkt, um mehr zu sehen.</div>';
+  }
+  if (!k.length) zeilen = '<div style="font-size:14px;color:var(--text-light);padding:4px 0">Keine offenen Mängel oder Vorgänge zu dieser Person gefunden. Du kannst unten trotzdem einen Text eintragen.</div>';
   return '<li class="tag-auftrag-form"><div style="font-weight:700;margin-bottom:4px">Nachfassmail an ' + escH(pe.name || p.titel) + (pe.mail ? '' : ' <span style="font-weight:400;color:var(--text-light)">(keine E-Mail im Kontakt, Claude sucht sie)</span>') + '</div>' +
     '<div style="font-size:13px;color:var(--text-light);margin-bottom:4px">Alles Angehakte kommt in eine Mail.' + (tagStrichZeilen(p).length ? ' Dazu die ' + tagStrichZeilen(p).filter(function(s) { return tagStrichAn(p, s.idx); }).length + ' angehakten Punkte aus dem Stand.' : '') + '</div>' + zeilen +
     '<textarea id="tag-nachfass-text" placeholder="Was soll noch drinstehen? (freiwillig)">' + escH(S.tagNachfassText || '') + '</textarea>' +
@@ -3496,7 +3569,7 @@ function tagNachfassSenden(tid) {
   if (!gewaehlt.length && !zusatz && !striche.length) { alert('Bitte mindestens einen Punkt anhaken oder einen Text eintragen.'); return; }
   var kopf = 'SAMMEL-NACHFASSMAIL: Eine einzige Nachfass-Mail als Entwurf an ' + pe.name + (pe.firma ? ' (' + pe.firma + ')' : '') + (pe.mail ? ', ' + pe.mail : '') +
     ' zu diesen offenen Punkten (nach Standort geordnet, je Punkt Stand und Bitte um Rückmeldung mit Datum):';
-  var text = kopf + striche.map(function(s) { return '\n- ' + s.text; }).join('') + gewaehlt.map(function(x) { return '\n- ' + x.text; }).join('') + (zusatz ? '\nZusatz von Thomas: ' + zusatz : '');
+  var text = kopf + striche.map(function(s) { return '\n- ' + s.text; }).join('') + gewaehlt.map(function(x) { return '\n- ' + x.text; }).join('') + (zusatz ? '\nEinleitung von Thomas (als ersten Absatz der Mail übernehmen, nur leicht umformuliert): ' + zusatz : '');
   p.auftrag = text.slice(0, 3000);
   p.auftragAm = new Date().toISOString();
   p.auftragStatus = ''; p.auftragErgebnis = '';
@@ -3609,8 +3682,19 @@ function tagBegehungsplan() {
   var heute = today();
   var plan = (S.tagespunkte || []).filter(function(p) { return p && p.art === 'kalender' && p.plan && p.tag && p.tag >= heute; })
     .sort(function(a, b) { return String(a.tag).localeCompare(String(b.tag)) || (a.beginn || '').localeCompare(b.beginn || ''); }).slice(0, 3);
-  if (!plan.length) return '';
-  return '<div class="lb-panel"><h2>Nächste Begehungen <small>antippen = starten</small></h2><ul class="lb-todo">' + plan.map(function(p) {
+  // Zuerst dran (seit 19.12.2026): angefangene und überfällige Begehungen, auch wenn noch kein Kalendertermin da ist
+  var zuerst = [], offenId = {};
+  unfertigeBegehungen().forEach(function(i) {
+    var c = inspCounts(i); offenId[i.standort] = 1;
+    zuerst.push('<li data-action="insp-fortsetzen" data-id="' + i.id + '"><span class="lb-icon warn">' + LB_ICON.begehung + '</span><span class="t"><b>' + escH(i.standort) + '</b><span>angefangen ' + fmtDate(i.datum) + ' · ' + c.total + ' von ' + c.totalItems + ' Prüfpunkten</span></span><span class="lb-pill warn">weiter</span></li>');
+  });
+  LOCATIONS.forEach(function(loc) {
+    var r = lagebildStandort(loc);
+    if (r.begTage !== null && r.begTage < 0 && !offenId[loc]) zuerst.push('<li data-action="plan-start" data-loc="' + escH(loc) + '"><span class="lb-icon warn">' + LB_ICON.begehung + '</span><span class="t"><b>' + escH(loc) + '</b><span>überfällig seit ' + Math.abs(r.begTage) + ' Tagen</span></span><span class="lb-pill crit">starten</span></li>');
+  });
+  var zuerstHtml = zuerst.length ? '<div class="lb-panel"><h2>Zuerst dran <small>überfällig oder angefangen</small></h2><ul class="lb-todo">' + zuerst.join('') + '</ul></div>' : '';
+  if (!plan.length) return zuerstHtml;
+  return zuerstHtml + '<div class="lb-panel"><h2>Nächste Begehungen <small>antippen = starten</small></h2><ul class="lb-todo">' + plan.map(function(p) {
     var t = daysBetween(heute, p.tag), d = new Date(p.tag + 'T12:00:00');
     var wann = t === 0 ? 'heute' : t === 1 ? 'morgen' : 'in ' + t + ' Tagen';
     var ort = p.standort || String(p.titel || '').replace(/^Termin\s+/i, '').replace(/^Brandschutzbegehung\s*/i, '');
@@ -3679,6 +3763,9 @@ function tagespunktHaken(tid) {
   if (!p || p.art === 'kalender') return;
   p.erledigt = !p.erledigt;
   p.erledigtAm = p.erledigt ? new Date().toISOString() : '';
+  if (p.art === 'rueckfrage' && p.erledigt) (S.tagespunkte || []).forEach(function(q) {
+    if (q && q !== p && q.art === 'rueckfrage' && !q.erledigt && q.titel === p.titel) { q.erledigt = true; q.erledigtAm = p.erledigtAm; q.erledigtGrund = 'zusammen mit dem neueren Punkt abgehakt'; }
+  });
   save();
   render();
 }
@@ -3716,12 +3803,14 @@ function vVorgaenge() {
     var punkte = liste.filter(function(v) { return v.art === g.art; })
       .sort(function(a, b) { return (a.frist || '').localeCompare(b.frist || ''); });
     if (!punkte.length) return;
-    html += '<div class="lb-panel"><h2>' + g.titel + ' <small>' + (g.sub || punkte.length) + '</small></h2>' + punkte.map(function(v) {
+    var grpAuf = S.vgGrp && S.vgGrp[g.art] !== undefined ? S.vgGrp[g.art] : g.art === 'antwort';
+    html += '<div class="lb-panel"><h2 data-action="vg-grp" data-grp="' + g.art + '" style="cursor:pointer">' + (grpAuf ? '▾ ' : '▸ ') + g.titel + ' <small>' + punkte.length + (g.sub && grpAuf ? ' · ' + g.sub : '') + '</small></h2>' + (!grpAuf ? '' : punkte.map(function(v) {
       var ueber = v.art === 'offen' && v.frist && v.frist < today();
       var pill = v.art === 'offen' ? '<span class="lb-pill ' + (ueber ? 'crit' : '') + '">Frist ' + fmtDate(v.frist) + '</span>'
         : '<span class="lb-pill ' + (v.art === 'antwort' ? 'ok' : 'warn') + '">' + escH(v.status) + '</span>';
       var nf = vgNachfrage(v);
-      var knoepfe = v.aktion
+      var vgAuf = !!(S.vgOffen && S.vgOffen[v.id]) || !!(S.vgForm && S.vgForm.vid === v.id) || !!v.aktion;
+      var knoepfe = !vgAuf ? '' : v.aktion
         ? '<div style="font-size:12.5px;color:var(--text-light);margin-top:8px">Gesendet an den Server: ' + (VORGANG_AKTION[v.aktion] || '') + '.</div>'
         : (nf && !nf.auftragStatus)
         ? '<div style="font-size:12.5px;margin-top:8px">Nachfrage ist beim Server. Der Entwurf liegt in ein paar Minuten im Brandschutz-Gmail, gesendet wird nichts.</div>'
@@ -3733,11 +3822,11 @@ function vVorgaenge() {
           '<button class="btn-outline" style="flex:1;min-width:90px;padding:8px" data-action="vg-form" data-modus="frist" data-vid="' + escH(v.id) + '">' + (v.art === 'offen' ? 'Frist ändern' : 'Weiter warten') + '</button></div>' +
           vgFormHtml(v);
       return '<div class="card" style="margin:0 0 10px">' +
-        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b style="font-size:14px">' + escH(v.betreff) + '</b>' + pill + '</div>' +
-        '<div style="font-size:12.5px;color:var(--text-light);margin-top:4px;line-height:1.5">an ' + escH(v.an) + (v.cc ? ', Kopie ' + escH(v.cc) : '') +
-        '<br>gesendet ' + fmtDate(v.gesendet) + (v.art !== 'offen' && v.frist ? ', Frist ' + fmtDate(v.frist) : '') + '</div>' +
-        (v.zusatz ? '<div style="font-size:12.5px;margin-top:6px">Zusatzfrage: ' + escH(v.zusatz) + '</div>' : '') + knoepfe + '</div>';
-    }).join('') + '</div>';
+        '<div data-action="vg-karte" data-vid="' + escH(v.id) + '" style="cursor:pointer"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b style="font-size:14px">' + escH(v.betreff) + '</b>' + pill + '</div>' +
+        '<div style="font-size:12.5px;color:var(--text-light);margin-top:4px;line-height:1.5">an ' + escH(v.an) + (vgAuf && v.cc ? ', Kopie ' + escH(v.cc) : '') +
+        ' · gesendet ' + fmtDate(v.gesendet) + (v.art !== 'offen' && v.frist ? ', Frist ' + fmtDate(v.frist) : '') + '</div></div>' +
+        (vgAuf && v.zusatz ? '<div style="font-size:12.5px;margin-top:6px">Zusatzfrage: ' + escH(v.zusatz) + '</div>' : '') + knoepfe + '</div>';
+    }).join('')) + '</div>';
   });
   var fertig = liste.filter(function(v) { return v.art === 'erledigt'; }).slice(-10).reverse();
   if (fertig.length) {
@@ -5116,6 +5205,7 @@ function buildBackupData() {
     aufgaben: S.aufgaben,
     vorschlaege: S.vorschlaege,
     intervalle: S.intervalle,
+    stockwerke: S.stockwerke,
     defaultBegeher: S.defaultBegeher,
     defaultEmail: S.defaultEmail,
     firmierung: S.firmierung,
@@ -5180,6 +5270,7 @@ function importBackup(text) {
     var addedAg   = mergeById(S.aufgaben, data.aufgaben);
     addedAg      += mergeById(S.vorschlaege, data.vorschlaege);
     if (data.intervalle)  { S.intervalle    = data.intervalle; applyBegehungsplan(); }
+    if (data.stockwerke)  S.stockwerke = data.stockwerke;
     if (data.defaultBegeher)S.defaultBegeher= data.defaultBegeher;
     if (data.defaultEmail)  S.defaultEmail  = data.defaultEmail;
     if (data.firmierung)    S.firmierung    = data.firmierung;
@@ -5313,7 +5404,7 @@ function srvStatusHtml() {
    Bei Konflikten gewinnt die spätere Änderung. Vor dem ersten Abgleich vorhandene Einträge
    haben die Zeit 0, dann bleibt der Stand, der zuerst auf dem Server war. */
 var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege', 'arbeitszeit', 'zugaenge'];
-var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand', 'ninoxRuhe'];
+var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'stockwerke', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand', 'ninoxRuhe'];
 var syncTimer = null, syncBusy = false, syncAgain = false, syncMeta = null;
 
 function syncEintraege() {
@@ -5741,6 +5832,18 @@ function tuerenHtml(iid, check, standort) {
   }
   return h;
 }
+/* Stockwerkliste des Standorts ändern (gilt für diese und alle späteren Begehungen am Standort). */
+function stockwerkeBearbeiten() {
+  if (!S.currentInspection) return;
+  var st = S.currentInspection.standort;
+  var t = prompt('Stockwerke für ' + st + ' (mit Komma trennen, in der Reihenfolge der Auswahl).\nLeer lassen = Standardliste.\nGilt auch für die nächsten Begehungen.', floorListe(st).join(', '));
+  if (t === null) return;
+  var sw = t.split(',').map(function(x) { return x.trim(); }).filter(function(x, i, a) { return x && a.indexOf(x) === i; });
+  if (!S.stockwerke) S.stockwerke = {};
+  if (sw.length && sw.join(',') !== FLOOR_OPTIONS.join(',')) S.stockwerke[st] = sw; else delete S.stockwerke[st];
+  save();
+  render();
+}
 function setCheckStockwerk(iid, val) {
   if (!S.currentInspection) return;
   if (!S.currentInspection.checks[iid]) S.currentInspection.checks[iid] = {};
@@ -5809,7 +5912,7 @@ function fotoStockwerk(ch, i) {
   return (l && l[i] != null) ? l[i] : (ch.stockwerk || '');
 }
 function fotoFloorOptions(val) {
-  var opts = FLOOR_OPTIONS.slice();
+  var opts = floorListe().slice();
   if (val && opts.indexOf(val) === -1) opts.push(val);
   return '<option value=""' + (val ? '' : ' selected') + '>Stockwerk</option>' + opts.map(function(f) {
     var safe = f.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
@@ -6318,6 +6421,9 @@ document.addEventListener('click', function(e) {
     return;
   }
   if (a.action === 'tag-reiter') { S.tagReiter = a.reiter; render(); window.scrollTo(0, 0); return; }
+  if (a.action === 'vg-grp') { S.vgGrp = S.vgGrp || {}; var vgAkt = S.vgGrp[a.grp] !== undefined ? S.vgGrp[a.grp] : a.grp === 'antwort'; S.vgGrp[a.grp] = !vgAkt; render(); return; }
+  if (a.action === 'vg-karte') { S.vgOffen = S.vgOffen || {}; S.vgOffen[a.vid] = !S.vgOffen[a.vid]; render(); return; }
+  if (a.action === 'ag-karte') { S.agOffen = S.agOffen || {}; S.agOffen[a.agid] = !S.agOffen[a.agid]; render(); return; }
   if (a.action === 'tag-sek') { S.tagSek = S.tagSek || {}; S.tagSek[a.sek] = !S.tagSek[a.sek]; render(); return; }
   if (a.action === 'nx-info') { S.nxInfo = S.nxInfo || {}; S.nxInfo[a.nr] = !S.nxInfo[a.nr]; render(); return; }
   if (a.action === 'nx-ruhe-auf') { S.nxAuf = (S.nxAuf === a.nr && S.nxModus !== 'erl') ? '' : a.nr; S.nxModus = 'ruhe'; render(); return; }
@@ -6390,10 +6496,10 @@ document.addEventListener('click', function(e) {
     S.tagAuftragOffen = a.tid; S.tagAuftragText = (tp.art === 'anruf' ? 'Ergebnis zu „' : 'Auftrag zu „') + tt.text + '“: '; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 50); return;
   }
-  if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; S.tagAuftragOffen = null; render(); return; }
+  if (a.action === 'tag-nachfass') { S.tagNachfassOffen = S.tagNachfassOffen === a.tid ? null : a.tid; S.tagNachfassWahl = null; S.tagNachfassText = ''; (function() { var pp = (S.tagespunkte || []).filter(function(x) { return x && x.id === a.tid; })[0]; if (pp && S.tagNachfassOffen && tagNachfassPerson(pp).nach === 'hessler') S.tagNachfassText = 'Da du von Metin die Center übernommen hast, gebe ich dir hiermit nochmal alle Dinge, die noch nicht erledigt sind oder zu denen es noch keine Rückmeldung gab.'; })(); S.tagAuftragOffen = null; render(); return; }
   if (a.action === 'tag-nachfass-abbrechen') { S.tagNachfassOffen = null; S.tagNachfassWahl = null; S.tagNachfassText = ''; render(); return; }
   if (a.action === 'tag-nachfass-senden') { tagNachfassSenden(a.tid); return; }
-  if (a.action === 'tag-strich') { (S.tagStrich = S.tagStrich || {})[a.tid + ':' + a.idx] = !((S.tagStrich || {})[a.tid + ':' + a.idx] !== false); return; }
+  if (a.action === 'tag-strich') { (S.tagStrich = S.tagStrich || {})[a.tid + ':' + a.idx] = !((S.tagStrich || {})[a.tid + ':' + a.idx] !== false); render(); return; }
   if (a.action === 'tag-nachfass-wahl') { (S.tagNachfassWahl = S.tagNachfassWahl || {})[a.key] = !S.tagNachfassWahl[a.key]; return; }
   if (a.action === 'tag-auftrag') { S.tagAuftragOffen = S.tagAuftragOffen === a.tid ? null : a.tid; S.tagNachfassOffen = null; S.tagAuftragText = ''; render();
     setTimeout(function() { var t = document.getElementById('tag-auftrag-text'); if (t) t.focus(); }, 50); return; }
@@ -7124,14 +7230,16 @@ document.addEventListener('click', function(e) {
 
   if (a.action === 'go-unterschrift') { S.unterschriftZiel = ''; nav('unterschrift'); return; }
   if (a.action === 'go-unterschrift-abr') { S.unterschriftZiel = 'abrechnung'; nav('unterschrift'); return; }
-  if (a.action === 'cancel-unterschrift') { var zAbr = S.unterschriftZiel === 'abrechnung'; S.unterschriftZiel = ''; nav(zAbr ? 'settings' : 'summary'); return; }
+  if (a.action === 'go-unterschrift-sm') { S.unterschriftZiel = 'schnellmangel'; nav('unterschrift'); return; }
+  if (a.action === 'cancel-unterschrift') { var zAbr = S.unterschriftZiel === 'abrechnung', zSm = S.unterschriftZiel === 'schnellmangel'; S.unterschriftZiel = ''; nav(zAbr ? 'settings' : (zSm ? 'schnellmangel-ergebnis' : 'summary')); return; }
   if (a.action === 'save-unterschrift') {
     var canvas = document.getElementById('sig-canvas');
     if (canvas && S.unterschriftZiel === 'abrechnung') {
       S.abrUnterschrift = canvas.toDataURL('image/png'); S.unterschriftZiel = ''; save(); nav('settings'); return;
     }
+    var zSm2 = S.unterschriftZiel === 'schnellmangel'; S.unterschriftZiel = '';
     if (canvas) { S.currentInspection.unterschrift = canvas.toDataURL('image/png'); saveInsp(); backupBegehungen(); }
-    nav('summary'); return;
+    nav(zSm2 ? 'schnellmangel-ergebnis' : 'summary'); return;
   }
 
   if (a.action === 'save-settings') {
@@ -7225,7 +7333,7 @@ document.addEventListener('click', function(e) {
         confirm('Sicher? Dieser Schritt lässt sich nicht rückgängig machen.')) {
       localStorage.removeItem('bs2_cats'); localStorage.removeItem('bs2_insps');
       localStorage.removeItem('bs2_begeher'); localStorage.removeItem('bs2_standort');
-      localStorage.removeItem('bs2_email'); localStorage.removeItem('bs2_intervalle');
+      localStorage.removeItem('bs2_email'); localStorage.removeItem('bs2_intervalle'); localStorage.removeItem('bs2_stockwerke');
       localStorage.removeItem('bs2_gf_name'); localStorage.removeItem('bs2_gf_email'); localStorage.removeItem('bs2_gf_cc');
       // Mit Abgleich: nichts auf den anderen Geräten löschen, sondern den Stand vom Server neu holen
       localStorage.removeItem('bs2_sync_meta'); localStorage.removeItem('bs2_sync_rev'); localStorage.removeItem('bs2_sync_init'); syncMeta = null;
@@ -7237,6 +7345,13 @@ document.addEventListener('click', function(e) {
 });
 
 document.addEventListener('change', function(e) {
+  if (e.target.dataset.action === 'set-stockwerke') {
+    var sw = e.target.value.split(',').map(function(x) { return x.trim(); }).filter(function(x, i, a) { return x && a.indexOf(x) === i; });
+    if (!S.stockwerke) S.stockwerke = {};
+    if (sw.length) S.stockwerke[e.target.dataset.loc] = sw; else delete S.stockwerke[e.target.dataset.loc];
+    e.target.value = sw.join(', ');
+    save();
+  }
   if (e.target.dataset.action === 'set-interval') {
     S.intervalle[e.target.dataset.loc] = e.target.value;
     save();
@@ -7557,7 +7672,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-11j';
+var APP_STAND = '2026-12-25a';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
@@ -8144,7 +8259,7 @@ function schnellmangelDokument() {
     '.photos{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;page-break-inside:avoid;break-inside:avoid;}' +
     '.photos img{width:100px;height:75px;object-fit:cover;border-radius:4px;border:0.5px solid #D5DBDB;page-break-inside:avoid;break-inside:avoid;}' +
     '.pdf-footer{font-size:7pt;color:#717D7E;text-align:center;padding:8px 0 0;border-top:0.5px solid #D5DBDB;}' +
-    '.pdf-page-table{width:100%;border-collapse:collapse;}.pdf-page-table>tbody>tr>td,.pdf-page-table>tfoot>tr>td{padding:0;border:none;}' +
+    '.pdf-page-table{width:100%;height:262mm;border-collapse:collapse;}.pdf-page-table>tbody>tr{height:100%;}.pdf-page-table>tbody>tr>td{vertical-align:top;}.pdf-page-table>tbody>tr>td,.pdf-page-table>tfoot>tr>td{padding:0;border:none;}' +
     '.bedenken-box{border:2px solid #C0392B;border-radius:6px;padding:12px 14px;margin-bottom:10px;background:#FDEDEC;}' +
     '.bedenken-title{font-size:11pt;font-weight:700;color:#C0392B;margin-bottom:6px;}' +
     '.bedenken-text{font-size:9pt;line-height:1.6;}';
@@ -8184,8 +8299,8 @@ function schnellmangelDokument() {
       fotosEx + '</div></div>' +
       '<p style="font-size:9pt;line-height:1.7;margin-top:16px">Als Brandschutzbeauftragter habe ich meine Hinweispflicht mit dieser Anzeige erfüllt. Die Verantwortung für die Beseitigung des genannten Mangels und die daraus resultierende Haftung liegt beim Betreiber. Ich weise ausdrücklich darauf hin, dass bei Nichtbehebung des aufgeführten Mangels die Betriebserlaubnis gefährdet sein kann und behördliche Maßnahmen eingeleitet werden könnten.</p>' +
       '<p style="font-size:9pt;margin-top:10px">Bitte bestätige den Erhalt dieser Bedenkenanzeige schriftlich. Den Zeitplan zur Mängelbeseitigung meldet die Technik zurück.</p>' +
-      '<div style="display:flex;justify-content:space-between;margin-top:20px">' +
-      '<div style="width:220px;text-align:center"><div style="border-top:1px solid #1a1a1a;margin-bottom:4px"></div><div style="font-size:7.5pt;color:#717D7E">' + insp.begeher + ', Brandschutzbeauftragter &middot; ' + fmtDate(insp.datum) + '</div></div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:20px">' +
+      '<div style="width:220px;text-align:center">' + ((insp.unterschrift || S.abrUnterschrift) ? '<img src="' + (insp.unterschrift || S.abrUnterschrift) + '" style="height:52px;display:block;margin:0 auto 2px">' : '') + '<div style="border-top:1px solid #1a1a1a;margin-bottom:4px"></div><div style="font-size:7.5pt;color:#717D7E">' + insp.begeher + ', Brandschutzbeauftragter &middot; ' + fmtDate(insp.datum) + '</div></div>' +
       '<div style="width:220px;text-align:center"><div style="border-top:1px solid #1a1a1a;margin-bottom:4px"></div><div style="font-size:7.5pt;color:#717D7E">Geschäftsführung &middot; Datum / Unterschrift</div></div>' +
       '</div>';
   } else {

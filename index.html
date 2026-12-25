@@ -359,6 +359,12 @@ function applyBegehungsplan() {
 }
 var APP_URL = 'https://huebner110.github.io/Brandschutz-app/';
 var FLOOR_OPTIONS = ['EG','1.OG','2.OG','3.OG','DG','UG','2.UG'];
+/* Stockwerke je Standort: S.stockwerke[standort] = Liste (Einstellungen). Leer = Standardliste FLOOR_OPTIONS. */
+function floorListe(standort) {
+  var st = standort || (S.currentInspection && S.currentInspection.standort) || '';
+  var l = S.stockwerke && S.stockwerke[st];
+  return (l && l.length) ? l : FLOOR_OPTIONS;
+}
 
 var DEFAULT_CATEGORIES = [
   { id:'bst', name:'Brandschutztüren', items:[
@@ -460,6 +466,7 @@ var S = {
   lastStandort: 'Sendling',
   collapsedCats: {},
   intervalle: {},
+  stockwerke: {},
   currentPhotoTarget: null,
   mitarbeiter: {},
   unterweisungen: [],
@@ -662,6 +669,7 @@ function save() {
     localStorage.setItem('bs2_gf_email', S.gfEmail);
     localStorage.setItem('bs2_gf_cc', S.gfCc);
     localStorage.setItem('bs2_intervalle', JSON.stringify(S.intervalle));
+    localStorage.setItem('bs2_stockwerke', JSON.stringify(S.stockwerke || {}));
     localStorage.setItem('bs2_ma', JSON.stringify(S.mitarbeiter));
     localStorage.setItem('bs2_uw', JSON.stringify(S.unterweisungen));
     localStorage.setItem('bs2_anlagen', JSON.stringify(S.anlagen));
@@ -735,6 +743,7 @@ function load() {
     S.arbeitszeit = az ? JSON.parse(az) : [];
     S.zugaenge = JSON.parse(localStorage.getItem('bs2_zugaenge') || '[]');
     S.intervalle = iv ? JSON.parse(iv) : {};
+    try { S.stockwerke = JSON.parse(localStorage.getItem('bs2_stockwerke') || '{}') || {}; } catch (e) { S.stockwerke = {}; }
     S.srvUrl = localStorage.getItem('bs2_srv_url') || '';
     S.srvKey = localStorage.getItem('bs2_srv_key') || '';
     // Migration: Prüffristen-Kategorie ergänzen falls noch nicht vorhanden
@@ -1828,7 +1837,7 @@ function vInspection() {
         var floorMode = check.stockwerkMode;
         var stockwerk = check.stockwerk || '';
         var floorSelectVal = floorMode === 'custom' ? 'custom' : stockwerk;
-        var floorOptsHtml = '<option value="">Stockwerk wählen</option>' + FLOOR_OPTIONS.map(function(f) {
+        var floorOptsHtml = '<option value="">Stockwerk wählen</option>' + floorListe().map(function(f) {
           return '<option value="' + f + '"' + (floorSelectVal === f ? ' selected' : '') + '>' + f + '</option>';
         }).join('') + '<option value="custom"' + (floorSelectVal === 'custom' ? ' selected' : '') + '>Sonstige…</option>';
         var floorCustomHtml = floorSelectVal === 'custom'
@@ -1914,6 +1923,10 @@ function vInspection() {
     '<div class="form-group" style="margin-bottom:0"><label class="form-label">Anwesende Personen</label>' +
     '<input type="text" class="form-input" value="' + (insp.anwesende || '') + '" placeholder="z.B. Centerleiter" onblur="changeInspAnwesende(this.value)"></div>' +
     '</div>' +
+    '<div class="card" style="display:flex;align-items:center;gap:10px;margin-bottom:12px">' +
+    '<div style="flex:1;min-width:0;font-size:13px;line-height:1.4"><b>Stockwerke:</b> ' + escH(floorListe(insp.standort).join(', ')) +
+    (S.stockwerke && S.stockwerke[insp.standort] ? '' : ' <span style="color:var(--text-light)">(Standard)</span>') + '</div>' +
+    '<button type="button" class="btn-sm-outline" onclick="stockwerkeBearbeiten()">Ändern</button></div>' +
     catsHtml + '</div>' +
     '<div class="bottom-bar">' + finishBtn + '</div>';
 }
@@ -2282,6 +2295,12 @@ function vSettings() {
     return '<option value="' + v + '">' + (v === '0' ? 'Kein' : v + ' Tage') + '</option>';
   }).join('');
 
+  var stockwerkeHtml = '';
+  for (var si = 0; si < LOCATIONS.length; si++) {
+    var sl = LOCATIONS[si];
+    stockwerkeHtml += '<div class="form-group"><label class="form-label">' + escH(sl) + '</label>' +
+      '<input type="text" class="form-input" data-action="set-stockwerke" data-loc="' + escH(sl) + '" value="' + escH(((S.stockwerke || {})[sl] || []).join(', ')) + '" placeholder="' + escH(FLOOR_OPTIONS.join(', ')) + '" autocapitalize="off" autocorrect="off"></div>';
+  }
   var intervallHtml = '';
   for (var li = 0; li < LOCATIONS.length; li++) {
     var loc = LOCATIONS[li];
@@ -2330,6 +2349,8 @@ function vSettings() {
     '<button class="btn-sm-outline" data-action="save-settings">Speichern</button></div>' +
     '<div class="section-header">Begehungsintervall je Standort</div>' +
     '<div class="card">' + intervallHtml + '</div>' +
+    '<div class="section-header">Stockwerke je Standort</div>' +
+    '<div class="card"><div style="font-size:12px;color:var(--text-light);margin-bottom:10px;line-height:1.5">Mit Komma trennen, in der Reihenfolge der Auswahl. Leer lassen = Standard (' + escH(FLOOR_OPTIONS.join(', ')) + ').</div>' + stockwerkeHtml + '</div>' +
     '<div class="section-header" style="display:flex;justify-content:space-between;align-items:center">' +
     '<span>Prüfkategorien</span>' +
     '<button class="btn-sm-outline" data-action="add-cat">+ Kategorie</button></div>' +
@@ -5184,6 +5205,7 @@ function buildBackupData() {
     aufgaben: S.aufgaben,
     vorschlaege: S.vorschlaege,
     intervalle: S.intervalle,
+    stockwerke: S.stockwerke,
     defaultBegeher: S.defaultBegeher,
     defaultEmail: S.defaultEmail,
     firmierung: S.firmierung,
@@ -5248,6 +5270,7 @@ function importBackup(text) {
     var addedAg   = mergeById(S.aufgaben, data.aufgaben);
     addedAg      += mergeById(S.vorschlaege, data.vorschlaege);
     if (data.intervalle)  { S.intervalle    = data.intervalle; applyBegehungsplan(); }
+    if (data.stockwerke)  S.stockwerke = data.stockwerke;
     if (data.defaultBegeher)S.defaultBegeher= data.defaultBegeher;
     if (data.defaultEmail)  S.defaultEmail  = data.defaultEmail;
     if (data.firmierung)    S.firmierung    = data.firmierung;
@@ -5381,7 +5404,7 @@ function srvStatusHtml() {
    Bei Konflikten gewinnt die spätere Änderung. Vor dem ersten Abgleich vorhandene Einträge
    haben die Zeit 0, dann bleibt der Stand, der zuerst auf dem Server war. */
 var SYNC_LISTEN = ['inspections', 'anlagen', 'vertraege', 'kontakte', 'aufgaben', 'unterweisungen', 'vorschlaege', 'tagespunkte', 'vorgaenge', 'belege', 'arbeitszeit', 'zugaenge'];
-var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand', 'ninoxRuhe'];
+var SYNC_EINSTELLUNGEN = ['categories', 'intervalle', 'stockwerke', 'defaultBegeher', 'defaultEmail', 'firmierung', 'gfName', 'gfEmail', 'gfCc', 'grussName', 'signatur', 'abrUnterschrift', 'ninoxStand', 'ninoxRuhe'];
 var syncTimer = null, syncBusy = false, syncAgain = false, syncMeta = null;
 
 function syncEintraege() {
@@ -5809,6 +5832,18 @@ function tuerenHtml(iid, check, standort) {
   }
   return h;
 }
+/* Stockwerkliste des Standorts ändern (gilt für diese und alle späteren Begehungen am Standort). */
+function stockwerkeBearbeiten() {
+  if (!S.currentInspection) return;
+  var st = S.currentInspection.standort;
+  var t = prompt('Stockwerke für ' + st + ' (mit Komma trennen, in der Reihenfolge der Auswahl).\nLeer lassen = Standardliste.\nGilt auch für die nächsten Begehungen.', floorListe(st).join(', '));
+  if (t === null) return;
+  var sw = t.split(',').map(function(x) { return x.trim(); }).filter(function(x, i, a) { return x && a.indexOf(x) === i; });
+  if (!S.stockwerke) S.stockwerke = {};
+  if (sw.length && sw.join(',') !== FLOOR_OPTIONS.join(',')) S.stockwerke[st] = sw; else delete S.stockwerke[st];
+  save();
+  render();
+}
 function setCheckStockwerk(iid, val) {
   if (!S.currentInspection) return;
   if (!S.currentInspection.checks[iid]) S.currentInspection.checks[iid] = {};
@@ -5877,7 +5912,7 @@ function fotoStockwerk(ch, i) {
   return (l && l[i] != null) ? l[i] : (ch.stockwerk || '');
 }
 function fotoFloorOptions(val) {
-  var opts = FLOOR_OPTIONS.slice();
+  var opts = floorListe().slice();
   if (val && opts.indexOf(val) === -1) opts.push(val);
   return '<option value=""' + (val ? '' : ' selected') + '>Stockwerk</option>' + opts.map(function(f) {
     var safe = f.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
@@ -7298,7 +7333,7 @@ document.addEventListener('click', function(e) {
         confirm('Sicher? Dieser Schritt lässt sich nicht rückgängig machen.')) {
       localStorage.removeItem('bs2_cats'); localStorage.removeItem('bs2_insps');
       localStorage.removeItem('bs2_begeher'); localStorage.removeItem('bs2_standort');
-      localStorage.removeItem('bs2_email'); localStorage.removeItem('bs2_intervalle');
+      localStorage.removeItem('bs2_email'); localStorage.removeItem('bs2_intervalle'); localStorage.removeItem('bs2_stockwerke');
       localStorage.removeItem('bs2_gf_name'); localStorage.removeItem('bs2_gf_email'); localStorage.removeItem('bs2_gf_cc');
       // Mit Abgleich: nichts auf den anderen Geräten löschen, sondern den Stand vom Server neu holen
       localStorage.removeItem('bs2_sync_meta'); localStorage.removeItem('bs2_sync_rev'); localStorage.removeItem('bs2_sync_init'); syncMeta = null;
@@ -7310,6 +7345,13 @@ document.addEventListener('click', function(e) {
 });
 
 document.addEventListener('change', function(e) {
+  if (e.target.dataset.action === 'set-stockwerke') {
+    var sw = e.target.value.split(',').map(function(x) { return x.trim(); }).filter(function(x, i, a) { return x && a.indexOf(x) === i; });
+    if (!S.stockwerke) S.stockwerke = {};
+    if (sw.length) S.stockwerke[e.target.dataset.loc] = sw; else delete S.stockwerke[e.target.dataset.loc];
+    e.target.value = sw.join(', ');
+    save();
+  }
   if (e.target.dataset.action === 'set-interval') {
     S.intervalle[e.target.dataset.loc] = e.target.value;
     save();
@@ -7630,7 +7672,7 @@ function doExport() {
    GitHub Pages lässt die Geräte die Seite bis zu 10 Minuten aus dem Zwischenspeicher laden, die App vom
    Home-Bildschirm oft noch länger. Beim Start und beim Zurückkommen holt die App die Seite frisch; ist
    APP_STAND dort anders, lädt sie sich mit neuer Adresse neu. Beim Veröffentlichen APP_STAND ändern. */
-var APP_STAND = '2026-12-22b';
+var APP_STAND = '2026-12-25a';
 function appNeueFassungPruefen() {
   if (!window.fetch) return;
   fetch(location.pathname + '?stand=' + Date.now(), { cache: 'no-store' }).then(function(r) { return r.ok ? r.text() : ''; }).then(function(t) {
